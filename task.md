@@ -1,0 +1,23 @@
+- [x] Implement Personal Information Edit Form in `Settings.tsx`
+  - [x] Add states for sub-views (`activeSubView`, name, password, saving inputs)
+  - [x] Render form with current user details (email read-only)
+  - [x] Add password match validation and minimum length check
+  - [x] Integrate Supabase profile update and auth password update
+- [x] Replace "Language & Region" with "My List" in `Settings.tsx`
+  - [x] Replace UI element in menu list
+  - [x] Hook up click handler to open the My List sub-view
+- [x] Implement My List Tabbed View in `Settings.tsx`
+  - [x] Load profiles (to resolve leader names), departments, categories, and shelves
+  - [x] Add tab selection (`departments` | `categories` | `shelves`)
+  - [x] Add search filter logic for all tabs
+  - [x] Set up layout cards showing details (with hidden department tags parsed out)
+  - [x] Enforce role-based access control (RBAC) permissions for add/edit/delete buttons
+  - [x] Implement Add/Edit modal/drawer forms for each tab (incorporating `shelf_number` for shelves)
+  - [x] Save updates/inserts/deletes to Supabase (attaching department tags for admins and sevaks)
+- [/] Follow-up Enhancements
+  - [ ] Fix Department leader resolution (fallback to `profiles.department_id === dept.id && role === 'Leader'`)
+  - [ ] Move Add Button to the right of the Search Bar inline
+  - [ ] Render Lucide icon component dynamically for categories instead of string name
+- [/] Project Build and Verification
+  - [x] Run `npm run build` to confirm TypeScript compiles without errors
+  - [ ] Manually verify features and create walkthrough

@@ -1,0 +1,597 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Bell, Search, TrendingUp, TrendingDown, AlertTriangle,
+  PackageOpen, LayoutGrid, ShoppingBag, Users2, Crown,
+  Shield, Star
+} from 'lucide-react';
+import { canManageInventory, ROLE_COLORS, ROLE_LABELS, getInitials } from '../lib/supabase';
+import type { Profile, KitchenInventoryItem } from '../lib/supabase';
+
+interface DashboardProps {
+  userProfile: Profile;
+  items: KitchenInventoryItem[];
+  onNavigateToTab: (tab: string) => void;
+  onRefreshItems: () => void;
+}
+
+const ROLE_ICONS: Record<string, React.ReactNode> = {
+  Karyakarta: <Crown size={14} />,
+  Leader: <Shield size={14} />,
+  Sevak: <Star size={14} />,
+  Bhakto: <Users2 size={14} />,
+};
+
+const getGreeting = () => {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning,';
+  if (h < 17) return 'Good afternoon,';
+  return 'Good evening,';
+};
+
+export const Dashboard: React.FC<DashboardProps> = ({
+  userProfile,
+  items,
+  onNavigateToTab,
+  onRefreshItems,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeSlide, setActiveSlide] = useState(0);
+
+  const role = userProfile.role;
+  const roleColor = ROLE_COLORS[role];
+
+  const outOfStockItems = items.filter(item => item.status === 'Out of Stock');
+  const lowStockItems = items.filter(item => item.status === 'Low Stock');
+  const totalItemsCount = items.length;
+
+  const currentMonthYear = new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+
+  const slides = [
+    {
+      title: 'Kitchen Inventory',
+      subtitle: `For ${currentMonthYear}`,
+      metricNumber: totalItemsCount.toString(),
+      metricLabel1: 'ITEMS',
+      metricLabel2: 'TOTAL',
+      buttonText: 'View Inventory',
+      watermark: 'STOCK',
+      image: 'https://vnnxcmswdudbftdgvqpu.supabase.co/storage/v1/object/public/hcc-media/header/milk-removebg-preview.png',
+      targetTab: 'inventory',
+    },
+    {
+      title: 'Alerts & Notices',
+      subtitle: 'Need restock',
+      metricNumber: (lowStockItems.length + outOfStockItems.length).toString(),
+      metricLabel1: 'ITEMS',
+      metricLabel2: 'LOW',
+      buttonText: 'Restock Now',
+      watermark: 'ALERTS',
+      image: 'https://vnnxcmswdudbftdgvqpu.supabase.co/storage/v1/object/public/hcc-media/header/images-removebg-preview.png',
+      targetTab: 'inventory',
+    },
+    {
+      title: 'Your Team',
+      subtitle: 'Members in your dept.',
+      metricNumber: '3',
+      metricLabel1: 'TEAM',
+      metricLabel2: 'ACTIVE',
+      buttonText: 'View Team',
+      watermark: 'TEAM',
+      image: 'https://vnnxcmswdudbftdgvqpu.supabase.co/storage/v1/object/public/hcc-media/header/811EmT-k8ZL-removebg-preview.png',
+      targetTab: 'users',
+    },
+  ];
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % slides.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [slides.length]);
+
+  const filteredItems = items.filter(item =>
+    item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (item.description ?? '').toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const firstName = userProfile.full_name?.split(' ')[0] ?? 'User';
+
+  return (
+    <div className="scroll-view">
+      {/* Top Greeting Header */}
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: '24px',
+        marginTop: '10px'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {/* Avatar with role gradient ring */}
+          <div style={{
+            width: '48px',
+            height: '48px',
+            borderRadius: '50%',
+            padding: '2.5px',
+            background: roleColor.gradient,
+            boxShadow: `0 0 0 2px ${roleColor.solid}22`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}>
+            <div style={{
+              width: '100%',
+              height: '100%',
+              borderRadius: '50%',
+              background: userProfile.avatar_url ? 'none' : roleColor.gradient,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '15px',
+              fontWeight: 700,
+              color: 'white',
+              overflow: 'hidden',
+            }}>
+              {userProfile.avatar_url ? (
+                <img src={userProfile.avatar_url} alt={userProfile.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                getInitials(userProfile.full_name) ?? '?'
+              )}
+            </div>
+          </div>
+
+          <div>
+            <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500 }}>
+              {getGreeting()}
+            </span>
+            <h3 style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.1 }}>
+              {firstName}
+            </h3>
+          </div>
+        </div>
+
+        {/* Role Badge + Bell */}
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '5px',
+            padding: '5px 10px',
+            borderRadius: '20px',
+            background: roleColor.bg,
+            color: roleColor.solid,
+            fontSize: '11px',
+            fontWeight: 700,
+            border: `1px solid ${roleColor.solid}33`,
+          }}>
+            {ROLE_ICONS[role]}
+            {ROLE_LABELS[role]}
+          </div>
+          <button className="btn-icon" onClick={onRefreshItems}>
+            <Bell size={18} />
+          </button>
+        </div>
+      </div>
+
+      {/* Promo Banner Carousel */}
+      <div style={{ position: 'relative', width: '100%', height: '176px', marginBottom: '28px', overflow: 'visible' }}>
+        {/* Card Background */}
+        <div
+          className="home-promo-banner"
+          style={{
+            position: 'absolute',
+            top: 0, left: 0, right: 0, bottom: 0,
+            borderRadius: '32px',
+            overflow: 'hidden',
+            zIndex: 1
+          }}
+        >
+          {/* Watermark */}
+          <div
+            className="home-promo-watermark"
+            style={{
+              position: 'absolute',
+              right: '50px',
+              top: '52%',
+              transform: 'translateY(-50%)',
+              fontSize: slides[activeSlide].watermark.length > 8 ? '48px' : '72px',
+              fontWeight: 900,
+              color: 'rgba(233, 159, 22, 0.05)',
+              fontFamily: 'var(--font-heading)',
+              letterSpacing: '0.05em',
+              pointerEvents: 'none',
+              userSelect: 'none',
+              zIndex: 1,
+              whiteSpace: 'nowrap',
+              transition: 'all 0.3s ease'
+            }}
+          >
+            {slides[activeSlide].watermark}
+          </div>
+        </div>
+
+        {/* Bookmark Tab */}
+        <div style={{
+          position: 'absolute', top: 0, left: '50%',
+          transform: 'translateX(-50%)',
+          width: '32px', height: '18px',
+          background: roleColor.solid,
+          borderRadius: '0 0 8px 8px',
+          zIndex: 4
+        }} />
+
+        {/* Content */}
+        <div style={{
+          position: 'absolute',
+          top: 0, left: 0, right: 0, bottom: 0,
+          padding: '22px 24px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          zIndex: 3
+        }}>
+          <div
+            style={{
+              width: '55%',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              zIndex: 3,
+              animation: 'fadeIn 0.5s ease'
+            }}
+            key={activeSlide}
+          >
+            <h3 className="home-promo-title" style={{
+              fontSize: '20px',
+              fontWeight: 800,
+              lineHeight: 1.1,
+              fontFamily: 'var(--font-heading)',
+              letterSpacing: '-0.02em',
+              margin: 0
+            }}>
+              {slides[activeSlide].title}
+            </h3>
+            <span className="home-promo-subtitle" style={{ fontSize: '12px', fontWeight: 600 }}>
+              {slides[activeSlide].subtitle}
+            </span>
+
+            <div style={{ display: 'flex', alignItems: 'center', marginTop: '6px' }}>
+              <span style={{
+                fontSize: '44px',
+                fontWeight: 800,
+                fontStyle: 'italic',
+                color: '#ff5e5b',
+                lineHeight: 1,
+                fontFamily: 'var(--font-heading)'
+              }}>
+                {slides[activeSlide].metricNumber}
+              </span>
+              <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                lineHeight: 1,
+                color: '#ff5e5b',
+                fontWeight: 700,
+                fontSize: '11px',
+                marginLeft: '4px'
+              }}>
+                <span>{slides[activeSlide].metricLabel1}</span>
+                <span>{slides[activeSlide].metricLabel2}</span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => onNavigateToTab(slides[activeSlide].targetTab)}
+              style={{
+                background: '#fff',
+                border: 'none',
+                borderRadius: '16px',
+                padding: '8px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                color: '#2c2518',
+                fontWeight: 700,
+                fontSize: '12px',
+                cursor: 'pointer',
+                boxShadow: '0 4px 10px rgba(0, 0, 0, 0.06)',
+                width: 'fit-content',
+                marginTop: '4px',
+                transition: 'transform var(--transition-fast)'
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
+              onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
+            >
+              <ShoppingBag size={13} color="#2c2518" style={{ marginTop: '-1px' }} />
+              <span>{slides[activeSlide].buttonText}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Right Floating Image */}
+        <div style={{
+          position: 'absolute',
+          right: '-24px', bottom: '-12px',
+          width: '200px', height: '190px',
+          zIndex: 4,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          pointerEvents: 'none'
+        }}>
+          <img
+            src={slides[activeSlide].image}
+            alt="Banner"
+            key={activeSlide}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              transform: 'rotate(-16deg) translateY(-8px)',
+              filter: 'drop-shadow(-10px 15px 12px rgba(0, 0, 0, 0.25))',
+              mixBlendMode: 'multiply',
+              animation: 'slideInRight 0.5s cubic-bezier(0.34, 1.56, 0.64, 1)'
+            }}
+          />
+        </div>
+
+        {/* Dots */}
+        <div style={{
+          position: 'absolute',
+          bottom: '-14px', left: '50%',
+          transform: 'translateX(-50%)',
+          background: 'var(--bg-main)',
+          padding: '6px 14px',
+          borderRadius: '20px',
+          border: '1.5px solid var(--glass-border)',
+          boxShadow: 'var(--glass-shadow)',
+          display: 'flex',
+          gap: '6px',
+          zIndex: 5
+        }}>
+          {slides.map((_, index) => (
+            <button
+              key={index}
+              onClick={() => setActiveSlide(index)}
+              style={{
+                width: '8px', height: '8px',
+                borderRadius: '50%',
+                background: activeSlide === index ? 'var(--primary-accent)' : 'rgba(233, 159, 22, 0.2)',
+                border: 'none', padding: 0,
+                cursor: 'pointer',
+                transition: 'all 0.25s ease'
+              }}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Quick Status Cards */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, 1fr)',
+        gap: '12px',
+        marginBottom: '24px'
+      }}>
+        <div className="glass-panel" style={{
+          padding: '14px 10px',
+          textAlign: 'center',
+          borderLeft: '4px solid var(--status-danger)',
+          background: 'var(--glass-bg)'
+        }}>
+          <div style={{ color: 'var(--status-danger)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+            <AlertTriangle size={18} />
+          </div>
+          <div style={{ fontSize: '20px', fontWeight: 800 }}>{outOfStockItems.length}</div>
+          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+            Out of stock
+          </div>
+        </div>
+
+        <div className="glass-panel" style={{
+          padding: '14px 10px',
+          textAlign: 'center',
+          borderLeft: '4px solid var(--status-warning)',
+          background: 'var(--glass-bg)'
+        }}>
+          <div style={{ color: 'var(--status-warning)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+            <PackageOpen size={18} />
+          </div>
+          <div style={{ fontSize: '20px', fontWeight: 800 }}>{lowStockItems.length}</div>
+          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+            Low Stock
+          </div>
+        </div>
+
+        <div className="glass-panel" style={{
+          padding: '14px 10px',
+          textAlign: 'center',
+          borderLeft: '4px solid var(--status-success)',
+          background: 'var(--glass-bg)'
+        }}>
+          <div style={{ color: 'var(--status-success)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+            <LayoutGrid size={18} />
+          </div>
+          <div style={{ fontSize: '20px', fontWeight: 800 }}>{totalItemsCount}</div>
+          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+            Total Items
+          </div>
+        </div>
+      </div>
+
+      {/* Role-specific info banner */}
+      {role !== 'Karyakarta' && (
+        <div style={{
+          padding: '12px 16px',
+          borderRadius: '14px',
+          background: roleColor.bg,
+          border: `1px solid ${roleColor.solid}33`,
+          marginBottom: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+        }}>
+          <div style={{ color: roleColor.solid, flexShrink: 0 }}>{ROLE_ICONS[role]}</div>
+          <div>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: roleColor.solid }}>
+              {ROLE_LABELS[role]} Access
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '1px' }}>
+              {role === 'Leader' && 'Viewing your department\'s inventory data'}
+              {role === 'Sevak' && 'Managing your assigned department'}
+              {role === 'Bhakto' && 'Viewing your department\'s stock overview'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Search Bar */}
+      <div className="glass-card-inset" style={{
+        display: 'flex',
+        alignItems: 'center',
+        padding: '0 16px',
+        height: '52px',
+        marginBottom: '24px'
+      }}>
+        <Search size={18} color="var(--text-muted)" style={{ marginRight: '10px' }} />
+        <input
+          type="text"
+          placeholder="Search items..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={{
+            background: 'none',
+            border: 'none',
+            outline: 'none',
+            width: '100%',
+            fontSize: '14px',
+            color: 'var(--text-primary)'
+          }}
+        />
+      </div>
+
+      {/* Recent Inventory Items */}
+      <div style={{ marginBottom: '10px' }}>
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: '16px'
+        }}>
+          <h3 style={{ fontSize: '18px', fontWeight: 700 }}>
+            {items.length === 0 ? 'Inventory' : 'Recent Items'}
+          </h3>
+          {canManageInventory(role) && (
+            <span
+              onClick={() => onNavigateToTab('inventory')}
+              style={{ fontSize: '13px', color: 'var(--primary-accent)', fontWeight: 600, cursor: 'pointer' }}
+            >
+              View All
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {items.length === 0 ? (
+            <div style={{
+              textAlign: 'center',
+              padding: '40px 20px',
+              background: 'var(--glass-bg)',
+              borderRadius: '18px',
+              border: '1px dashed var(--glass-border)'
+            }}>
+              <div style={{ fontSize: '36px', marginBottom: '10px' }}>📦</div>
+              <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>No items yet</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                {canManageInventory(role)
+                  ? 'Add your first item in the Inventory tab'
+                  : 'No inventory items have been added yet'}
+              </div>
+            </div>
+          ) : (
+            filteredItems.slice(0, 5).map((item) => {
+              const isLow = item.status === 'Low Stock';
+              const isOut = item.status === 'Out of Stock';
+
+              return (
+                <div
+                  key={item.id}
+                  className="glass-panel"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '14px 16px',
+                    borderRadius: '18px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    {item.image_url ? (
+                      <div style={{
+                        width: '46px', height: '46px',
+                        borderRadius: '14px',
+                        background: 'var(--input-bg)',
+                        overflow: 'hidden',
+                        border: '1px solid var(--glass-border)',
+                        flexShrink: 0,
+                      }}>
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      </div>
+                    ) : (
+                      <div style={{
+                        width: '46px', height: '46px',
+                        borderRadius: '14px',
+                        background: 'var(--input-bg)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '22px',
+                        border: '1px solid var(--glass-border)',
+                        flexShrink: 0,
+                      }}>
+                        📦
+                      </div>
+                    )}
+                    <div>
+                      <h4 style={{ fontSize: '15px', fontWeight: 600 }}>{item.name}</h4>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        {item.unit} · {new Date(item.updated_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    {isOut || isLow ? (
+                      <TrendingDown size={18} color="var(--status-danger)" />
+                    ) : (
+                      <TrendingUp size={18} color="var(--status-success)" />
+                    )}
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '14px', fontWeight: 700 }}>Qty: {item.quantity}</div>
+                      <span style={{
+                        fontSize: '9px',
+                        padding: '2px 6px',
+                        borderRadius: '8px',
+                        fontWeight: 600,
+                        background: isOut ? 'var(--status-danger-bg)' : isLow ? 'var(--status-warning-bg)' : 'var(--status-success-bg)',
+                        color: isOut ? 'var(--status-danger)' : isLow ? 'var(--status-warning)' : 'var(--status-success)',
+                      }}>
+                        {item.status}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
