@@ -5,8 +5,8 @@ import {
   List, Trash2, Edit, Plus, Search, Mail, Lock
 } from 'lucide-react';
 import * as LucideIcons from 'lucide-react';
-import { ROLE_COLORS, ROLE_LABELS, supabase, getInitials } from '../lib/supabase';
-import type { Profile, Department, UserRole, KitchenCategory } from '../lib/supabase';
+import { ROLE_COLORS, ROLE_LABELS, supabase, getInitials, deleteStorageFileByUrl, dbService } from '../lib/supabase';
+import type { Profile, Department, UserRole, KitchenCategory, Event } from '../lib/supabase';
 import { signOut } from '../lib/auth';
 import { CustomDropdown } from './CustomDropdown';
 
@@ -34,6 +34,8 @@ export const Settings: React.FC<SettingsProps> = ({
   const [department, setDepartment] = useState<Department | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Avatar upload UI preview state (for Personal Info Edit Page)
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
 
   // Sub-view management
   const [activeSubView, setActiveSubView] = useState<'main' | 'personal_info' | 'my_list'>('main');
@@ -45,13 +47,22 @@ export const Settings: React.FC<SettingsProps> = ({
   const [savingInfo, setSavingInfo] = useState(false);
 
   // My List Management State
-  const [activeTab, setActiveTab] = useState<'departments' | 'categories' | 'shelves'>('departments');
+  const [activeTab, setActiveTab] = useState<'departments' | 'categories' | 'shelves' | 'events'>('departments');
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [categories, setCategories] = useState<KitchenCategory[]>([]);
   const [shelves, setShelves] = useState<any[]>([]);
+  const [events, setEvents] = useState<Event[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Event fields
+  const [eventTitle, setEventTitle] = useState('');
+  const [eventStartDate, setEventStartDate] = useState('');
+  const [eventEndDate, setEventEndDate] = useState('');
+  const [eventFlyerUrl, setEventFlyerUrl] = useState('');
+  const [eventComments, setEventComments] = useState('');
+  const [eventDeptIds, setEventDeptIds] = useState<string[]>([]);
 
   // Modals for CRUDS
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -154,6 +165,9 @@ export const Settings: React.FC<SettingsProps> = ({
 
       const profilesRes = await supabase.from('profiles').select('id, full_name, role');
       if (profilesRes.data) setProfiles(profilesRes.data as Profile[]);
+
+      const eventsData = await dbService.getEvents();
+      setEvents(eventsData);
     } catch (err: any) {
       showToast(err.message || 'Failed to retrieve list data.', 'error');
     } finally {
@@ -198,6 +212,33 @@ export const Settings: React.FC<SettingsProps> = ({
       showToast('Profile picture updated successfully!', 'success');
     } catch (err: any) {
       showToast(err.message || 'Failed to upload profile picture.', 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!userProfile.avatar_url) return;
+    if (!window.confirm('Are you sure you want to remove your profile picture?')) return;
+
+    setUploading(true);
+    try {
+      const oldUrl = userProfile.avatar_url;
+      const { error: updateError } = await supabase
+        .from('profiles')
+        .update({ avatar_url: null })
+        .eq('id', userProfile.id);
+
+      if (updateError) throw updateError;
+
+      await deleteStorageFileByUrl(oldUrl);
+
+      if (onUpdateProfile) {
+        onUpdateProfile({ ...userProfile, avatar_url: null });
+      }
+      showToast('Profile picture removed successfully!', 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to remove profile picture.', 'error');
     } finally {
       setUploading(false);
     }
@@ -291,6 +332,10 @@ export const Settings: React.FC<SettingsProps> = ({
     return shelfDept === userDeptId;
   };
 
+  const canManageEvent = (_event?: Event) => {
+    return isSuperAdmin;
+  };
+
   // --- CRUD Save Actions ---
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,6 +405,17 @@ export const Settings: React.FC<SettingsProps> = ({
           showToast(`Shelf "${payload.name}" created!`, 'success');
         }
         if (onRefreshShelves) onRefreshShelves();
+      } else if (activeTab === 'events') {
+        if (!eventTitle.trim()) throw new Error('Event title is required');
+        if (!eventStartDate) throw new Error('Start date is required');
+
+        if (editingItem) {
+          await dbService.updateEvent(editingItem.id, eventTitle.trim(), eventStartDate, eventEndDate, eventFlyerUrl, eventComments, eventDeptIds);
+          showToast(`Event "${eventTitle}" updated!`, 'success');
+        } else {
+          await dbService.createEvent(eventTitle.trim(), eventStartDate, eventEndDate, eventFlyerUrl, eventComments, eventDeptIds);
+          showToast(`Event "${eventTitle}" created!`, 'success');
+        }
       }
 
       setIsAddModalOpen(false);
@@ -377,6 +433,7 @@ export const Settings: React.FC<SettingsProps> = ({
 
     try {
       if (activeTab === 'departments') {
+        await supabase.from('profiles').update({ role: 'Bhakto' }).eq('department_id', id);
         const { error } = await supabase.from('departments').delete().eq('id', id);
         if (error) throw error;
       } else if (activeTab === 'categories') {
@@ -387,6 +444,8 @@ export const Settings: React.FC<SettingsProps> = ({
         const { error } = await supabase.from('kitchen_shelves').delete().eq('id', id);
         if (error) throw error;
         if (onRefreshShelves) onRefreshShelves();
+      } else if (activeTab === 'events') {
+        await dbService.deleteEvent(id);
       }
 
       showToast(`Successfully deleted "${name}"`, 'success');
@@ -417,6 +476,13 @@ export const Settings: React.FC<SettingsProps> = ({
       setShelfTempZone('ambient');
       setShelfNotes('');
       setShelfDeptId(userDeptId);
+    } else if (activeTab === 'events') {
+      setEventTitle('');
+      setEventStartDate('');
+      setEventEndDate('');
+      setEventFlyerUrl('');
+      setEventComments('');
+      setEventDeptIds([]);
     }
     setIsAddModalOpen(true);
   };
@@ -442,19 +508,33 @@ export const Settings: React.FC<SettingsProps> = ({
       setShelfTempZone(item.temperature_zone || 'ambient');
       setShelfNotes(getCleanText(item.notes));
       setShelfDeptId(getDeptIdFromText(item.notes) || userDeptId);
+    } else if (activeTab === 'events') {
+      setEventTitle(item.title || '');
+      setEventStartDate(item.start_date?.slice(0, 10) || '');
+      setEventEndDate(item.end_date?.slice(0, 10) || '');
+      setEventFlyerUrl(item.flyer_url || '');
+      setEventComments(item.comments || '');
+      setEventDeptIds(item.department_ids || []);
     }
     setIsAddModalOpen(true);
   };
 
   // --- Sub-View UI Renders ---
 
+
+
   const renderPersonalInfoForm = () => {
+    const currentAvatarUrl = avatarPreview || userProfile.avatar_url;
+
     return (
       <div className="scroll-view" style={{ padding: '20px', paddingBottom: '90px' }}>
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
           <button
-            onClick={() => setActiveSubView('main')}
+            onClick={() => {
+              setAvatarPreview(null);
+              setActiveSubView('main');
+            }}
             style={{
               width: '40px', height: '40px', borderRadius: '50%',
               background: 'var(--glass-bg)', border: '1px solid var(--glass-border)',
@@ -469,6 +549,89 @@ export const Settings: React.FC<SettingsProps> = ({
 
         <form onSubmit={handleSaveInfo} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div className="glass-panel" style={{ padding: '20px', borderRadius: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+
+            {/* Profile Image Uploader Box (Inventory Drawer Style) */}
+            <div className="glass-input-group">
+              <label className="glass-input-label">Profile Image</label>
+              <div
+                onClick={() => !uploading && fileInputRef.current?.click()}
+                style={{
+                  height: '130px',
+                  border: '2px dashed var(--glass-border)',
+                  borderRadius: '16px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: uploading ? 'not-allowed' : 'pointer',
+                  overflow: 'hidden',
+                  position: 'relative',
+                  background: 'rgba(255, 255, 255, 0.02)',
+                }}
+              >
+                {currentAvatarUrl ? (
+                  <img
+                    src={currentAvatarUrl}
+                    alt={userProfile.full_name}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : (
+                  <div style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <Camera size={28} style={{ marginBottom: '6px', color: 'var(--text-secondary)' }} />
+                    <div style={{ fontSize: '13px', fontWeight: 600 }}>Tap to upload profile image</div>
+                    <div style={{ fontSize: '11px', marginTop: '2px' }}>PNG, JPG or WEBP formats</div>
+                  </div>
+                )}
+
+                {uploading && (
+                  <div style={{
+                    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+                    background: 'rgba(0, 0, 0, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    color: 'white'
+                  }}>
+                    <Loader size={24} style={{ animation: 'spin 1s linear infinite' }} />
+                  </div>
+                )}
+              </div>
+
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleAvatarChange}
+                accept="image/*"
+                style={{ display: 'none' }}
+                disabled={uploading}
+              />
+
+              {/* Remove Profile Image Button */}
+              {currentAvatarUrl && (
+                <button
+                  type="button"
+                  onClick={handleRemoveAvatar}
+                  disabled={uploading}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--status-danger)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    marginTop: '8px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    transition: 'background 0.2s',
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(234, 84, 85, 0.08)'}
+                  onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
+                >
+                  <Trash2 size={13} />
+                  <span>Remove Profile Image</span>
+                </button>
+              )}
+            </div>
+
             <div className="glass-input-group">
               <label className="glass-input-label">Full Name</label>
               <input
@@ -591,6 +754,7 @@ export const Settings: React.FC<SettingsProps> = ({
     const canAddCurrentTab = () => {
       if (activeTab === 'departments') return canManageDept();
       if (activeTab === 'categories') return canManageCategory();
+      if (activeTab === 'events') return canManageEvent();
       return canManageShelf();
     };
 
@@ -614,19 +778,19 @@ export const Settings: React.FC<SettingsProps> = ({
 
         {/* Tab Selection */}
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px',
+          display: 'flex', flexWrap: 'wrap', gap: '6px',
           background: 'var(--glass-bg)', padding: '4px', borderRadius: '14px',
           border: '1px solid var(--glass-border)', marginBottom: '16px'
         }}>
-          {(['departments', 'categories', 'shelves'] as const).map(tab => (
+          {(['departments', 'categories', 'shelves', ...(isSuperAdmin ? ['events'] : [])] as const).map((tab) => (
             <button
               key={tab}
-              onClick={() => { setActiveTab(tab); setSearchQuery(''); }}
+              onClick={() => { setActiveTab(tab as any); setSearchQuery(''); }}
               style={{
-                padding: '10px 4px', borderRadius: '10px', border: 'none',
+                flex: '1 1 auto', padding: '10px 4px', borderRadius: '10px', border: 'none',
                 background: activeTab === tab ? 'var(--primary-gradient)' : 'transparent',
                 color: activeTab === tab ? 'var(--accent-text)' : 'var(--text-secondary)',
-                fontSize: '13px', fontWeight: 700, cursor: 'pointer',
+                fontSize: '12px', fontWeight: 700, cursor: 'pointer',
                 transition: 'all 0.2s', textTransform: 'capitalize'
               }}
             >
@@ -846,6 +1010,47 @@ export const Settings: React.FC<SettingsProps> = ({
               )
             )}
 
+            {activeTab === 'events' && (
+              events.filter(ev => !searchQuery || ev.title.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 ? (
+                <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }}>No events found</div>
+              ) : (
+                events.filter(ev => !searchQuery || ev.title.toLowerCase().includes(searchQuery.toLowerCase())).map(ev => {
+                  const allowed = canManageEvent(ev);
+                  return (
+                    <div className="glass-panel" key={ev.id} style={{ padding: '16px', borderRadius: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ flex: 1, marginRight: '10px' }}>
+                        <h4 style={{ fontSize: '15px', fontWeight: 700 }}>{ev.title}</h4>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                          📅 {ev.start_date?.slice(0, 10) || 'TBD'} — {ev.end_date?.slice(0, 10) || 'TBD'}
+                        </div>
+                        {ev.comments && (
+                          <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                            {ev.comments.slice(0, 80)}{ev.comments.length > 80 ? '…' : ''}
+                          </div>
+                        )}
+                      </div>
+                      {allowed && (
+                        <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                          <button
+                            onClick={() => openEditModal(ev)}
+                            style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--glass-bg)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', cursor: 'pointer' }}
+                          >
+                            <Edit size={14} />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteItem(ev.id, ev.title)}
+                            style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--status-danger-bg)', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--status-danger)', cursor: 'pointer' }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )
+            )}
+
             {/* Add Button removed from bottom */}
           </div>
         )}
@@ -888,7 +1093,7 @@ export const Settings: React.FC<SettingsProps> = ({
           {/* Header */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
             <h3 style={{ fontSize: '17px', fontWeight: 800 }}>
-              {editingItem ? 'Edit' : 'Add New'} {activeTab === 'departments' ? 'Department' : activeTab === 'categories' ? 'Category' : 'Shelf'}
+              {editingItem ? 'Edit' : 'Add New'} {activeTab === 'departments' ? 'Department' : activeTab === 'categories' ? 'Category' : activeTab === 'events' ? 'Event' : 'Shelf'}
             </h3>
             <button
               onClick={() => { setIsAddModalOpen(false); setEditingItem(null); }}
@@ -1138,6 +1343,90 @@ export const Settings: React.FC<SettingsProps> = ({
               </>
             )}
 
+            {/* Event Fields */}
+            {activeTab === 'events' && (
+              <>
+                <div className="glass-input-group">
+                  <label className="glass-input-label">Event Title *</label>
+                  <input
+                    type="text"
+                    className="glass-input"
+                    value={eventTitle}
+                    onChange={(e) => setEventTitle(e.target.value)}
+                    placeholder="e.g. Annual Gathering 2025"
+                    required
+                    disabled={savingItem}
+                  />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="glass-input-group">
+                    <label className="glass-input-label">Start Date *</label>
+                    <input
+                      type="date"
+                      className="glass-input"
+                      value={eventStartDate}
+                      onChange={(e) => setEventStartDate(e.target.value)}
+                      required
+                      disabled={savingItem}
+                    />
+                  </div>
+                  <div className="glass-input-group">
+                    <label className="glass-input-label">End Date</label>
+                    <input
+                      type="date"
+                      className="glass-input"
+                      value={eventEndDate}
+                      onChange={(e) => setEventEndDate(e.target.value)}
+                      disabled={savingItem}
+                    />
+                  </div>
+                </div>
+                <div className="glass-input-group">
+                  <label className="glass-input-label">Flyer URL (optional)</label>
+                  <input
+                    type="url"
+                    className="glass-input"
+                    value={eventFlyerUrl}
+                    onChange={(e) => setEventFlyerUrl(e.target.value)}
+                    placeholder="https://..."
+                    disabled={savingItem}
+                  />
+                </div>
+                <div className="glass-input-group">
+                  <label className="glass-input-label">Comments / Description</label>
+                  <textarea
+                    className="glass-input"
+                    rows={3}
+                    value={eventComments}
+                    onChange={(e) => setEventComments(e.target.value)}
+                    placeholder="Event notes..."
+                    disabled={savingItem}
+                    style={{ resize: 'vertical', minHeight: '70px' }}
+                  />
+                </div>
+                <div className="glass-input-group">
+                  <label className="glass-input-label">Link to Departments</label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
+                    {departments.map(dept => (
+                      <label key={dept.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '14px' }}>
+                        <input
+                          type="checkbox"
+                          checked={eventDeptIds.includes(dept.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) setEventDeptIds(prev => [...prev, dept.id]);
+                            else setEventDeptIds(prev => prev.filter(id => id !== dept.id));
+                          }}
+                          disabled={savingItem}
+                          style={{ width: '16px', height: '16px' }}
+                        />
+                        {dept.name}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
             {/* Actions */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '10px' }}>
               <button
@@ -1255,7 +1544,6 @@ export const Settings: React.FC<SettingsProps> = ({
         padding: '20px 20px 0 20px', height: '64px'
       }}>
         <button
-          onClick={handleLogout}
           style={{
             width: '44px', height: '44px', borderRadius: '50%',
             background: 'rgba(255, 255, 255, 0.4)', border: 'none',
@@ -1367,6 +1655,33 @@ export const Settings: React.FC<SettingsProps> = ({
         <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', fontWeight: 500 }}>
           {userProfile.email}
         </span>
+
+        {/* {userProfile.avatar_url && (
+          <button
+            onClick={handleRemoveAvatar}
+            disabled={uploading}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--status-danger)',
+              fontSize: '11px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              marginTop: '8px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '4px 8px',
+              borderRadius: '6px',
+              transition: 'background 0.2s',
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(234, 84, 85, 0.08)'}
+            onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
+          >
+            <Trash2 size={12} />
+            <span>Remove Photo</span>
+          </button>
+        )} */}
 
         {/* Role + Verified Row */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>

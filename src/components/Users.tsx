@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Search, Crown, Shield, Star, Users2 as UsersIcon,
-  X, Loader, UserCheck, RefreshCw, Camera
+  X, Loader, UserCheck, RefreshCw, Camera, Trash2
 } from 'lucide-react';
 import {
-  supabase, ROLE_COLORS, ROLE_LABELS, getInitials
+  supabase, ROLE_COLORS, ROLE_LABELS, getInitials, deleteStorageFileByUrl
 } from '../lib/supabase';
 import type { Profile, Department, UserRole } from '../lib/supabase';
 import { CustomDropdown } from './CustomDropdown';
@@ -123,8 +123,9 @@ export const UsersPage: React.FC<UsersPageProps> = ({ userProfile, onUpdateProfi
   const isSelf = editingUser ? editingUser.id === userProfile.id : false;
   const isLeaderOfDept = editingUser ? (userProfile.role === 'Leader' && userProfile.department_id === editingUser.department_id) : false;
 
-  const canEditDept = isSuperAdmin || (userProfile.role === 'Leader' && editingUser && (editingUser.role === 'Sevak' || editingUser.role === 'Bhakto'));
-  const canEditProfile = isSuperAdmin || isSelf || isLeaderOfDept || canEditDept;
+  const canEditDept = isSuperAdmin;
+  const canEditRole = isSuperAdmin || (userProfile.role === 'Leader' && editingUser && (editingUser.role === 'Sevak' || editingUser.role === 'Bhakto'));
+  const canEditProfile = isSuperAdmin || isSelf || isLeaderOfDept || canEditRole;
 
   const handleModalAvatarClick = () => {
     if (modalUploading) return;
@@ -161,13 +162,30 @@ export const UsersPage: React.FC<UsersPageProps> = ({ userProfile, onUpdateProfi
     }
   };
 
+  const handleRemoveModalAvatar = async () => {
+    if (!editAvatarUrl || !editingUser) return;
+    if (!window.confirm("Are you sure you want to remove this profile picture?")) return;
+
+    setModalUploading(true);
+    try {
+      const oldUrl = editAvatarUrl;
+      setEditAvatarUrl(null);
+      await deleteStorageFileByUrl(oldUrl);
+      showToast('Profile picture removed from preview. Click Save Changes to commit.', 'info');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to remove profile picture.', 'error');
+    } finally {
+      setModalUploading(false);
+    }
+  };
+
   const handleSaveUser = async () => {
     if (!editingUser) return;
     setSaving(true);
     setSaveError('');
     try {
       const payload: Partial<Profile> = {};
-      if (isSuperAdmin) {
+      if (canEditRole) {
         payload.role = editRole;
       }
       if (canEditDept) {
@@ -351,15 +369,41 @@ export const UsersPage: React.FC<UsersPageProps> = ({ userProfile, onUpdateProfi
   };
 
   const ROLES: UserRole[] = ['Karyakarta', 'Leader', 'Sevak', 'Bhakto'];
+  const ROLE_PRIORITY: Record<UserRole, number> = {
+    Karyakarta: 1,
+    Leader: 2,
+    Sevak: 3,
+    Bhakto: 4,
+  };
 
-  const filteredUsers = users.filter(u => {
-    // Exclude users who only have a pending request (not yet approved)
-    if (!u.department_id && u.pending_department_id) return false;
-    const q = searchQuery.toLowerCase();
-    const matchSearch = !q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
-    const matchRole = filterRole === 'All' || u.role === filterRole;
-    return matchSearch && matchRole;
-  });
+  // const filteredUsers = users.filter(u => {
+  //   // Exclude users who only have a pending request (not yet approved)
+  //   if (!u.department_id && u.pending_department_id) return false;
+  //   const q = searchQuery.toLowerCase();
+  //   const matchSearch = !q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+  //   const matchRole = filterRole === 'All' || u.role === filterRole;
+  //   return matchSearch && matchRole;
+  // });
+
+  const filteredUsers = users
+    .filter(u => {
+      // Exclude users who only have a pending request (not yet approved)
+      if (!u.department_id && u.pending_department_id) return false;
+      const q = searchQuery.toLowerCase();
+      const matchSearch = !q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+      const matchRole = filterRole === 'All' || u.role === filterRole;
+      return matchSearch && matchRole;
+    })
+    .sort((a, b) => {
+      // 1. Sort by Role Priority (Karyakarta -> Leader -> Sevak -> Bhakto)
+      const roleDiff = ROLE_PRIORITY[a.role] - ROLE_PRIORITY[b.role];
+      if (roleDiff !== 0) return roleDiff;
+
+      // 2. Sort chronologically by account creation date (oldest first)
+      const dateA = new Date(a.created_at || 0).getTime();
+      const dateB = new Date(b.created_at || 0).getTime();
+      return dateA - dateB; // Change to (dateB - dateA) for newest first
+    });
 
   // Pending request state for the currently logged-in user
   const hasPendingRequest = !!userProfile.pending_department_id;
@@ -808,6 +852,32 @@ export const UsersPage: React.FC<UsersPageProps> = ({ userProfile, onUpdateProfi
                 <div>
                   <div style={{ fontSize: '18px', fontWeight: 800 }}>{editFullName || editingUser.full_name}</div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{editingUser.email}</div>
+                  {editAvatarUrl && canEditProfile && (
+                    <button
+                      onClick={handleRemoveModalAvatar}
+                      disabled={modalUploading}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--status-danger)',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        marginTop: '6px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '2px 6px',
+                        borderRadius: '4px',
+                        transition: 'background 0.2s',
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(234, 84, 85, 0.08)'}
+                      onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
+                    >
+                      <Trash2 size={12} />
+                      <span>Remove Photo</span>
+                    </button>
+                  )}
                 </div>
               </div>
               <button
@@ -856,11 +926,11 @@ export const UsersPage: React.FC<UsersPageProps> = ({ userProfile, onUpdateProfi
             </div>
 
             {/* Role selection */}
-            {isSuperAdmin ? (
+            {canEditRole ? (
               <div className="glass-input-group">
                 <label className="glass-input-label">Role</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
-                  {ROLES.map(r => {
+                  {(isSuperAdmin ? ROLES : (['Sevak', 'Bhakto'] as UserRole[])).map(r => {
                     const color = ROLE_COLORS[r];
                     const isSelected = editRole === r;
                     return (

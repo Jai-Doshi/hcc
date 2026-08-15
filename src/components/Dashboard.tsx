@@ -1,17 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Bell, Search, TrendingUp, TrendingDown, AlertTriangle,
+  Search, TrendingUp, TrendingDown, AlertTriangle,
   PackageOpen, LayoutGrid, ShoppingBag, Users2, Crown,
   Shield, Star
 } from 'lucide-react';
-import { canManageInventory, ROLE_COLORS, ROLE_LABELS, getInitials } from '../lib/supabase';
-import type { Profile, KitchenInventoryItem } from '../lib/supabase';
+import { canManageInventory, ROLE_COLORS, ROLE_LABELS, getInitials, dbService, formatDate } from '../lib/supabase';
+import type { Profile, KitchenInventoryItem, Department, AmazonReturn } from '../lib/supabase';
 
 interface DashboardProps {
   userProfile: Profile;
   items: KitchenInventoryItem[];
   onNavigateToTab: (tab: string) => void;
-  onRefreshItems: () => void;
+  activeDepartment?: Department | null;
 }
 
 const ROLE_ICONS: Record<string, React.ReactNode> = {
@@ -32,23 +32,91 @@ export const Dashboard: React.FC<DashboardProps> = ({
   userProfile,
   items,
   onNavigateToTab,
-  onRefreshItems,
+  activeDepartment,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSlide, setActiveSlide] = useState(0);
+  const [returns, setReturns] = useState<AmazonReturn[]>([]);
+
+  const isAmazonMode = activeDepartment ? activeDepartment.name.toLowerCase().includes('amazon') : false;
+  const deptName = activeDepartment?.name ?? null;
+
+  // Dept-aware theme accent for banner
+  const deptAccent = isAmazonMode
+    ? { h: '220', s: '80%', l: '60%', banner: 'linear-gradient(135deg, rgba(59, 130, 246, 0.5) 0%, rgba(139, 92, 246, 0.25) 100%)' }
+    : { h: '40', s: '85%', l: '55%', banner: '' }; // empty = use CSS default
 
   const role = userProfile.role;
   const roleColor = ROLE_COLORS[role];
 
+  // Fetch returns if in Amazon Return mode
+  const fetchReturnsData = async () => {
+    if (!isAmazonMode) return;
+    try {
+      const data = await dbService.getAmazonReturns();
+      setReturns(data);
+    } catch (e) {
+      console.error('Failed to load Amazon returns for dashboard', e);
+    }
+  };
+
+  useEffect(() => {
+    fetchReturnsData();
+  }, [isAmazonMode]);
+
+
+  // Kitchen Metrics
   const outOfStockItems = items.filter(item => item.status === 'Out of Stock');
   const lowStockItems = items.filter(item => item.status === 'Low Stock');
   const totalItemsCount = items.length;
 
+  // Amazon Return Metrics
+  // Bhaktos see only their own return orders
+  const myReturns = role === 'Bhakto' ? returns.filter(r => r.user_id === userProfile.id) : returns;
+  const totalReturnsCount = myReturns.length;
+  const actionRequiredReturns = myReturns.filter(r => ['Arrived Back', 'Label Pending', 'Return Label'].includes(r.status));
+  const transitProcessingReturns = myReturns.filter(r => ['Ordered', 'Returned Processing', 'Label Generated'].includes(r.status));
+
   const currentMonthYear = new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 
-  const slides = [
+  // Slides configuration based on active mode
+  const slides = isAmazonMode ? [
     {
-      title: 'Kitchen Inventory',
+      title: deptName || 'Amazon Returns',
+      subtitle: `For ${currentMonthYear}`,
+      metricNumber: totalReturnsCount.toString(),
+      metricLabel1: 'ORDERS',
+      metricLabel2: 'TOTAL',
+      buttonText: 'View Returns',
+      watermark: 'RETURNS',
+      image: 'https://vnnxcmswdudbftdgvqpu.supabase.co/storage/v1/object/public/hcc-media/header/delivery1.png',
+      targetTab: 'inventory',
+    },
+    {
+      title: 'Action Pending',
+      subtitle: 'Need return labels',
+      metricNumber: actionRequiredReturns.length.toString(),
+      metricLabel1: 'ACTION',
+      metricLabel2: 'NEEDED',
+      buttonText: 'Check Alerts',
+      watermark: 'ALERTS',
+      image: 'https://vnnxcmswdudbftdgvqpu.supabase.co/storage/v1/object/public/hcc-media/header/refund.png',
+      targetTab: 'inventory',
+    },
+    {
+      title: 'Your Team',
+      subtitle: 'Members in your dept.',
+      metricNumber: '3',
+      metricLabel1: 'TEAM',
+      metricLabel2: 'ACTIVE',
+      buttonText: 'View Team',
+      watermark: 'TEAM',
+      image: 'https://vnnxcmswdudbftdgvqpu.supabase.co/storage/v1/object/public/hcc-media/header/box.png',
+      targetTab: 'users',
+    },
+  ] : deptName ? [
+    {
+      title: deptName,
       subtitle: `For ${currentMonthYear}`,
       metricNumber: totalItemsCount.toString(),
       metricLabel1: 'ITEMS',
@@ -72,13 +140,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
     {
       title: 'Your Team',
       subtitle: 'Members in your dept.',
-      metricNumber: '3',
+      metricNumber: '',
       metricLabel1: 'TEAM',
       metricLabel2: 'ACTIVE',
       buttonText: 'View Team',
       watermark: 'TEAM',
       image: 'https://vnnxcmswdudbftdgvqpu.supabase.co/storage/v1/object/public/hcc-media/header/811EmT-k8ZL-removebg-preview.png',
       targetTab: 'users',
+    },
+  ] : [
+    {
+      title: 'Welcome!',
+      subtitle: 'Join a department to get started',
+      metricNumber: '',
+      metricLabel1: '',
+      metricLabel2: '',
+      buttonText: 'Browse Departments',
+      watermark: 'HCC',
+      image: 'https://vnnxcmswdudbftdgvqpu.supabase.co/storage/v1/object/public/hcc-media/header/811EmT-k8ZL-removebg-preview.png',
+      targetTab: 'settings',
     },
   ];
 
@@ -89,9 +169,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
     return () => clearInterval(timer);
   }, [slides.length]);
 
-  const filteredItems = items.filter(item =>
+  // Filtering Recent List
+  const filteredKitchenItems = items.filter(item =>
     item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     (item.description ?? '').toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const filteredReturnItems = myReturns.filter(ret =>
+    ret.product_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (ret.description ?? '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (ret.user_name ?? '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const firstName = userProfile.full_name?.split(' ')[0] ?? 'User';
@@ -108,18 +195,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           {/* Avatar with role gradient ring */}
-          <div style={{
-            width: '48px',
-            height: '48px',
-            borderRadius: '50%',
-            padding: '2.5px',
-            background: roleColor.gradient,
-            boxShadow: `0 0 0 2px ${roleColor.solid}22`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}>
+          <div
+            onClick={() => onNavigateToTab('settings')}
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '50%',
+              padding: '2.5px',
+              background: roleColor.gradient,
+              boxShadow: `0 0 0 2px ${roleColor.solid}22`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}>
             <div style={{
               width: '100%',
               height: '100%',
@@ -148,10 +237,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <h3 style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.1 }}>
               {firstName}
             </h3>
+            {/* {deptName && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                <Briefcase size={10} style={{ color: 'var(--text-muted)' }} />
+                <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 500 }}>{deptName}</span>
+              </div>
+            )} */}
           </div>
         </div>
 
-        {/* Role Badge + Bell */}
+        {/* Role Badge + Refresh Bell */}
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           <div style={{
             display: 'flex',
@@ -168,9 +263,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
             {ROLE_ICONS[role]}
             {ROLE_LABELS[role]}
           </div>
-          <button className="btn-icon" onClick={onRefreshItems}>
-            <Bell size={18} />
-          </button>
+          {/* <button className="btn-icon" onClick={handleRefresh}> */}
+          {/* <RefreshCw size={16} className={loadingReturns ? 'animate-spin' : ''} /> */}
+          {isAmazonMode ? (
+            <img src="/AR.png" alt="AR" style={{ width: '36px', height: '36px', borderRadius: '50%' }} />
+
+          ) : (<img src="/KI.png" alt="AR" style={{ width: '36px', height: '36px', borderRadius: '50%' }} />)}
+          {/* </button> */}
         </div>
       </div>
 
@@ -184,7 +283,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             top: 0, left: 0, right: 0, bottom: 0,
             borderRadius: '32px',
             overflow: 'hidden',
-            zIndex: 1
+            zIndex: 1,
+            ...(deptAccent.banner ? { background: deptAccent.banner } : {})
           }}
         >
           {/* Watermark */}
@@ -195,7 +295,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               right: '50px',
               top: '52%',
               transform: 'translateY(-50%)',
-              fontSize: slides[activeSlide].watermark.length > 8 ? '48px' : '72px',
+              fontSize: slides[activeSlide]?.watermark.length > 8 ? '48px' : '72px',
               fontWeight: 900,
               color: 'rgba(233, 159, 22, 0.05)',
               fontFamily: 'var(--font-heading)',
@@ -207,7 +307,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               transition: 'all 0.3s ease'
             }}
           >
-            {slides[activeSlide].watermark}
+            {slides[activeSlide]?.watermark}
           </div>
         </div>
 
@@ -250,10 +350,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
               letterSpacing: '-0.02em',
               margin: 0
             }}>
-              {slides[activeSlide].title}
+              {slides[activeSlide]?.title}
             </h3>
             <span className="home-promo-subtitle" style={{ fontSize: '12px', fontWeight: 600 }}>
-              {slides[activeSlide].subtitle}
+              {slides[activeSlide]?.subtitle}
             </span>
 
             <div style={{ display: 'flex', alignItems: 'center', marginTop: '6px' }}>
@@ -265,7 +365,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 lineHeight: 1,
                 fontFamily: 'var(--font-heading)'
               }}>
-                {slides[activeSlide].metricNumber}
+                {slides[activeSlide]?.metricNumber}
               </span>
               <div style={{
                 display: 'flex',
@@ -277,13 +377,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 fontSize: '11px',
                 marginLeft: '4px'
               }}>
-                <span>{slides[activeSlide].metricLabel1}</span>
-                <span>{slides[activeSlide].metricLabel2}</span>
+                <span>{slides[activeSlide]?.metricLabel1}</span>
+                <span>{slides[activeSlide]?.metricLabel2}</span>
               </div>
             </div>
 
             <button
-              onClick={() => onNavigateToTab(slides[activeSlide].targetTab)}
+              onClick={() => onNavigateToTab(slides[activeSlide]?.targetTab)}
               style={{
                 background: '#fff',
                 border: 'none',
@@ -305,7 +405,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
             >
               <ShoppingBag size={13} color="#2c2518" style={{ marginTop: '-1px' }} />
-              <span>{slides[activeSlide].buttonText}</span>
+              <span>{slides[activeSlide]?.buttonText}</span>
             </button>
           </div>
         </div>
@@ -322,7 +422,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           pointerEvents: 'none'
         }}>
           <img
-            src={slides[activeSlide].image}
+            src={slides[activeSlide]?.image}
             alt="Banner"
             key={activeSlide}
             style={{
@@ -375,50 +475,101 @@ export const Dashboard: React.FC<DashboardProps> = ({
         gap: '12px',
         marginBottom: '24px'
       }}>
-        <div className="glass-panel" style={{
-          padding: '14px 10px',
-          textAlign: 'center',
-          borderLeft: '4px solid var(--status-danger)',
-          background: 'var(--glass-bg)'
-        }}>
-          <div style={{ color: 'var(--status-danger)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
-            <AlertTriangle size={18} />
-          </div>
-          <div style={{ fontSize: '20px', fontWeight: 800 }}>{outOfStockItems.length}</div>
-          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
-            Out of stock
-          </div>
-        </div>
+        {isAmazonMode ? (
+          <>
+            <div className="glass-panel" style={{
+              padding: '14px 10px',
+              textAlign: 'center',
+              borderLeft: '4px solid var(--status-danger)',
+              background: 'var(--glass-bg)'
+            }}>
+              <div style={{ color: 'var(--status-danger)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                <AlertTriangle size={18} />
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>{actionRequiredReturns.length}</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+                Action Needed
+              </div>
+            </div>
 
-        <div className="glass-panel" style={{
-          padding: '14px 10px',
-          textAlign: 'center',
-          borderLeft: '4px solid var(--status-warning)',
-          background: 'var(--glass-bg)'
-        }}>
-          <div style={{ color: 'var(--status-warning)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
-            <PackageOpen size={18} />
-          </div>
-          <div style={{ fontSize: '20px', fontWeight: 800 }}>{lowStockItems.length}</div>
-          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
-            Low Stock
-          </div>
-        </div>
+            <div className="glass-panel" style={{
+              padding: '14px 10px',
+              textAlign: 'center',
+              borderLeft: '4px solid var(--status-warning)',
+              background: 'var(--glass-bg)'
+            }}>
+              <div style={{ color: 'var(--status-warning)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                <PackageOpen size={18} />
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>{transitProcessingReturns.length}</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+                In Transit
+              </div>
+            </div>
 
-        <div className="glass-panel" style={{
-          padding: '14px 10px',
-          textAlign: 'center',
-          borderLeft: '4px solid var(--status-success)',
-          background: 'var(--glass-bg)'
-        }}>
-          <div style={{ color: 'var(--status-success)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
-            <LayoutGrid size={18} />
-          </div>
-          <div style={{ fontSize: '20px', fontWeight: 800 }}>{totalItemsCount}</div>
-          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
-            Total Items
-          </div>
-        </div>
+            <div className="glass-panel" style={{
+              padding: '14px 10px',
+              textAlign: 'center',
+              borderLeft: '4px solid var(--status-success)',
+              background: 'var(--glass-bg)'
+            }}>
+              <div style={{ color: 'var(--status-success)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                <LayoutGrid size={18} />
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>{totalReturnsCount}</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+                Total Orders
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="glass-panel" style={{
+              padding: '14px 10px',
+              textAlign: 'center',
+              borderLeft: '4px solid var(--status-danger)',
+              background: 'var(--glass-bg)'
+            }}>
+              <div style={{ color: 'var(--status-danger)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                <AlertTriangle size={18} />
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>{outOfStockItems.length}</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+                Out of stock
+              </div>
+            </div>
+
+            <div className="glass-panel" style={{
+              padding: '14px 10px',
+              textAlign: 'center',
+              borderLeft: '4px solid var(--status-warning)',
+              background: 'var(--glass-bg)'
+            }}>
+              <div style={{ color: 'var(--status-warning)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                <PackageOpen size={18} />
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>{lowStockItems.length}</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+                Low Stock
+              </div>
+            </div>
+
+            <div className="glass-panel" style={{
+              padding: '14px 10px',
+              textAlign: 'center',
+              borderLeft: '4px solid var(--status-success)',
+              background: 'var(--glass-bg)'
+            }}>
+              <div style={{ color: 'var(--status-success)', display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                <LayoutGrid size={18} />
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>{totalItemsCount}</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '2px', fontWeight: 500 }}>
+                Total Items
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Role-specific info banner */}
@@ -439,9 +590,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {ROLE_LABELS[role]} Access
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '1px' }}>
-              {role === 'Leader' && 'Viewing your department\'s inventory data'}
-              {role === 'Sevak' && 'Managing your assigned department'}
-              {role === 'Bhakto' && 'Viewing your department\'s stock overview'}
+              {isAmazonMode ? (
+                <>
+                  {role === 'Leader' && "Viewing your department's return order tracking data"}
+                  {role === 'Sevak' && 'Managing return logistics workflow'}
+                  {role === 'Bhakto' && 'Filing and checking your personal returns overview'}
+                </>
+              ) : (
+                <>
+                  {role === 'Leader' && "Viewing your department's inventory data"}
+                  {role === 'Sevak' && 'Managing your assigned department'}
+                  {role === 'Bhakto' && "Viewing your department's stock overview"}
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -458,7 +619,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <Search size={18} color="var(--text-muted)" style={{ marginRight: '10px' }} />
         <input
           type="text"
-          placeholder="Search items..."
+          placeholder={isAmazonMode ? "Search returns..." : "Search items..."}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           style={{
@@ -472,7 +633,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         />
       </div>
 
-      {/* Recent Inventory Items */}
+      {/* Recent Items / Returns list */}
       <div style={{ marginBottom: '10px' }}>
         <div style={{
           display: 'flex',
@@ -481,69 +642,57 @@ export const Dashboard: React.FC<DashboardProps> = ({
           marginBottom: '16px'
         }}>
           <h3 style={{ fontSize: '18px', fontWeight: 700 }}>
-            {items.length === 0 ? 'Inventory' : 'Recent Items'}
+            {isAmazonMode
+              ? (myReturns.length === 0 ? 'Returns' : 'Recent Returns')
+              : (items.length === 0 ? 'Inventory' : 'Recent Items')}
           </h3>
-          {canManageInventory(role) && (
-            <span
-              onClick={() => onNavigateToTab('inventory')}
-              style={{ fontSize: '13px', color: 'var(--primary-accent)', fontWeight: 600, cursor: 'pointer' }}
-            >
-              View All
-            </span>
-          )}
+          <span
+            onClick={() => onNavigateToTab('inventory')}
+            style={{ fontSize: '13px', color: 'var(--primary-accent)', fontWeight: 600, cursor: 'pointer' }}
+          >
+            View All
+          </span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {items.length === 0 ? (
-            <div style={{
-              textAlign: 'center',
-              padding: '40px 20px',
-              background: 'var(--glass-bg)',
-              borderRadius: '18px',
-              border: '1px dashed var(--glass-border)'
-            }}>
-              <div style={{ fontSize: '36px', marginBottom: '10px' }}>📦</div>
-              <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>No items yet</div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {canManageInventory(role)
-                  ? 'Add your first item in the Inventory tab'
-                  : 'No inventory items have been added yet'}
+          {isAmazonMode ? (
+            /* Render Returns List */
+            myReturns.length === 0 ? (
+              <div style={{
+                textAlign: 'center',
+                padding: '40px 20px',
+                background: 'var(--glass-bg)',
+                borderRadius: '18px',
+                border: '1px dashed var(--glass-border)'
+              }}>
+                <div style={{ fontSize: '36px', marginBottom: '10px' }}>📦</div>
+                <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>No return orders yet</div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Register your purchase return in the Returns tab
+                </div>
               </div>
-            </div>
-          ) : (
-            filteredItems.slice(0, 5).map((item) => {
-              const isLow = item.status === 'Low Stock';
-              const isOut = item.status === 'Out of Stock';
+            ) : (
+              filteredReturnItems.slice(0, 5).map((item) => {
+                const isReconciled = item.status === 'Payment Received';
+                const limitDate = item.last_date_of_return ? new Date(item.last_date_of_return) : null;
+                const isOverdue = limitDate && limitDate < new Date() && !isReconciled;
 
-              return (
-                <div
-                  key={item.id}
-                  className="glass-panel"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '14px 16px',
-                    borderRadius: '18px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    {item.image_url ? (
-                      <div style={{
-                        width: '46px', height: '46px',
-                        borderRadius: '14px',
-                        background: 'var(--input-bg)',
-                        overflow: 'hidden',
-                        border: '1px solid var(--glass-border)',
-                        flexShrink: 0,
-                      }}>
-                        <img
-                          src={item.image_url}
-                          alt={item.name}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      </div>
-                    ) : (
+                return (
+                  <div
+                    key={item.id}
+                    className="glass-panel"
+                    onClick={() => onNavigateToTab('inventory')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '14px 16px',
+                      borderRadius: '18px',
+                      cursor: 'pointer',
+                      borderLeft: isOverdue ? '4px solid var(--status-danger)' : '1px solid var(--glass-border)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                       <div style={{
                         width: '46px', height: '46px',
                         borderRadius: '14px',
@@ -557,41 +706,160 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       }}>
                         📦
                       </div>
-                    )}
-                    <div>
-                      <h4 style={{ fontSize: '15px', fontWeight: 600 }}>{item.name}</h4>
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {item.unit} · {new Date(item.updated_at).toLocaleDateString()}
-                      </span>
+                      <div>
+                        <h4 style={{ fontSize: '15px', fontWeight: 600 }}>{item.product_name}</h4>
+                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          {item.user_name} · Return: {formatDate(item.last_date_of_return)}
+                        </span>
+                      </div>
                     </div>
-                  </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    {isOut || isLow ? (
-                      <TrendingDown size={18} color="var(--status-danger)" />
-                    ) : (
-                      <TrendingUp size={18} color="var(--status-success)" />
-                    )}
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: '14px', fontWeight: 700 }}>Qty: {item.quantity}</div>
-                      <span style={{
-                        fontSize: '9px',
-                        padding: '2px 6px',
-                        borderRadius: '8px',
-                        fontWeight: 600,
-                        background: isOut ? 'var(--status-danger-bg)' : isLow ? 'var(--status-warning-bg)' : 'var(--status-success-bg)',
-                        color: isOut ? 'var(--status-danger)' : isLow ? 'var(--status-warning)' : 'var(--status-success)',
-                      }}>
-                        {item.status}
-                      </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      {isReconciled ? (
+                        <TrendingUp size={18} color="var(--status-success)" />
+                      ) : (
+                        <TrendingDown size={18} color={isOverdue ? "var(--status-danger)" : "var(--status-warning)"} />
+                      )}
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: '14px', fontWeight: 700 }}>
+                          ${item.amount ? item.amount.toFixed(2) : '0.00'}
+                        </div>
+                        <span style={{
+                          fontSize: '9px',
+                          padding: '2px 6px',
+                          borderRadius: '8px',
+                          fontWeight: 600,
+                          background: isReconciled
+                            ? 'var(--status-success-bg)'
+                            : isOverdue
+                              ? 'var(--status-danger-bg)'
+                              : 'var(--status-warning-bg)',
+                          color: isReconciled
+                            ? 'var(--status-success)'
+                            : isOverdue
+                              ? 'var(--status-danger)'
+                              : 'var(--status-warning)',
+                        }}>
+                          {item.status}
+                        </span>
+                      </div>
                     </div>
                   </div>
+                );
+              })
+            )
+          ) : (
+            /* Render Kitchen Inventory Items List */
+            items.length === 0 ? (
+              <div style={{
+                textAlign: 'center',
+                padding: '40px 20px',
+                background: 'var(--glass-bg)',
+                borderRadius: '18px',
+                border: '1px dashed var(--glass-border)'
+              }}>
+                <div style={{ fontSize: '36px', marginBottom: '10px' }}>📦</div>
+                <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>No items yet</div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  {canManageInventory(role)
+                    ? 'Add your first item in the Inventory tab'
+                    : 'No inventory items have been added yet'}
                 </div>
-              );
-            })
+              </div>
+            ) : (
+              filteredKitchenItems.slice(0, 5).map((item) => {
+                const isLow = item.status === 'Low Stock';
+                const isOut = item.status === 'Out of Stock';
+
+                return (
+                  <div
+                    key={item.id}
+                    className="glass-panel"
+                    onClick={() => onNavigateToTab('inventory')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '14px 16px',
+                      borderRadius: '18px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      {item.image_url ? (
+                        <div style={{
+                          width: '46px', height: '46px',
+                          borderRadius: '14px',
+                          background: 'var(--input-bg)',
+                          overflow: 'hidden',
+                          border: '1px solid var(--glass-border)',
+                          flexShrink: 0,
+                        }}>
+                          <img
+                            src={item.image_url}
+                            alt={item.name}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                        </div>
+                      ) : (
+                        <div style={{
+                          width: '46px', height: '46px',
+                          borderRadius: '14px',
+                          background: 'var(--input-bg)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '22px',
+                          border: '1px solid var(--glass-border)',
+                          flexShrink: 0,
+                        }}>
+                          📦
+                        </div>
+                      )}
+                      <div>
+                        <h4 style={{ fontSize: '15px', fontWeight: 600 }}>{item.name}</h4>
+                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          {item.unit} · {new Date(item.updated_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      {isOut || isLow ? (
+                        <TrendingDown size={18} color="var(--status-danger)" />
+                      ) : (
+                        <TrendingUp size={18} color="var(--status-success)" />
+                      )}
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: '14px', fontWeight: 700 }}>Qty: {item.quantity}</div>
+                        <span style={{
+                          fontSize: '9px',
+                          padding: '2px 6px',
+                          borderRadius: '8px',
+                          fontWeight: 600,
+                          background: isOut ? 'var(--status-danger-bg)' : isLow ? 'var(--status-warning-bg)' : 'var(--status-success-bg)',
+                          color: isOut ? 'var(--status-danger)' : isLow ? 'var(--status-warning)' : 'var(--status-success)',
+                        }}>
+                          {item.status}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )
           )}
         </div>
       </div>
+      <style>{`
+        .animate-spin {
+          animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+      `}</style>
     </div>
   );
 };
