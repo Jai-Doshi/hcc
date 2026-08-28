@@ -2,13 +2,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import * as LucideIcons from 'lucide-react';
 import {
   Search, SlidersHorizontal, Plus, Trash2, X,
-  Package, Share2, RefreshCw, Loader, Calendar, UploadCloud,
-  Camera, UserPlus, FolderPlus, Layers, MapPin, ChevronRight,
-  Star, ShieldAlert, ShieldCheck, FilePenLine, Users2,
+  Package, RefreshCw, Loader, Calendar, UploadCloud,
+  Camera, UserPlus, FolderPlus, Layers, ChevronRight,
+  ShieldAlert, ShieldCheck, FilePenLine, Users2,
   LayoutGrid, LayoutList
 } from 'lucide-react';
 import { canManageInventory, isViewOnly, supabase, dbService, formatDate, deleteStorageFileByUrl } from '../lib/supabase';
-import type { Profile, KitchenInventoryItem, KitchenCategory, KitchenShelf, Department, UserRole, AmazonReturn, Event } from '../lib/supabase';
+import type { Profile, KitchenInventoryItem, KitchenCategory, Department, UserRole, AmazonReturn, Event } from '../lib/supabase';
 import { CustomDropdown } from './CustomDropdown';
 import { LiveTrackingModal } from './LiveTrackingModal';
 
@@ -16,13 +16,11 @@ interface InventoryProps {
   userProfile: Profile;
   items: KitchenInventoryItem[];
   categories: KitchenCategory[];
-  shelves: KitchenShelf[];
   onAddItem: (item: Omit<KitchenInventoryItem, 'id' | 'created_at' | 'updated_at'>) => Promise<void>;
   onEditItem: (id: string, updatedFields: Partial<KitchenInventoryItem>) => Promise<void>;
   onDeleteItem: (id: string) => Promise<void>;
   onRefreshItems: () => void;
   onRefreshCategories: () => void;
-  onRefreshShelves: () => void;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   activeDepartment?: Department | null;
   departments?: Department[];
@@ -44,13 +42,11 @@ export const Inventory: React.FC<InventoryProps> = ({
   userProfile,
   items,
   categories,
-  shelves,
   onAddItem,
   onEditItem,
   onDeleteItem,
   onRefreshItems,
   onRefreshCategories,
-  onRefreshShelves,
   showToast,
   activeDepartment,
   departments = [],
@@ -125,6 +121,8 @@ export const Inventory: React.FC<InventoryProps> = ({
     fetchAmazonData();
   }, [isAmazonMode]);
 
+
+
   const handleRefresh = () => {
     if (isAmazonMode) {
       fetchAmazonData();
@@ -151,22 +149,49 @@ export const Inventory: React.FC<InventoryProps> = ({
   const [formName, setFormName] = useState('');
   const [formUnit, setFormUnit] = useState('kg');
   const [formQuantity, setFormQuantity] = useState<number>(0);
-  const [formPrice, setFormPrice] = useState<number>(0);
   const [formDescription, setFormDescription] = useState('');
   const [formImageUrl, setFormImageUrl] = useState('');
   const [formCategoryId, setFormCategoryId] = useState('');
-  const [formShelfId, setFormShelfId] = useState('');
+  const [formShelfLocation, setFormShelfLocation] = useState('');
+  const [packDistribution, setPackDistribution] = useState<{ count: number; size: number; unit: string }[]>([]);
   const [formStatus, setFormStatus] = useState<KitchenInventoryItem['status']>('In Stock');
 
+  // Automatically calculate total quantity from pack distribution
+  useEffect(() => {
+    if (packDistribution && packDistribution.length > 0) {
+      let total = 0;
+      packDistribution.forEach(pack => {
+        const count = pack.count || 0;
+        const size = pack.size || 0;
+        const packUnit = (pack.unit || '').trim().toLowerCase();
+        const targetUnit = (formUnit || '').trim().toLowerCase();
+
+        let value = count * size;
+
+        // Auto convert standard units
+        if (packUnit !== targetUnit) {
+          if ((packUnit === 'grams' || packUnit === 'g') && targetUnit === 'kg') {
+            value = value / 1000;
+          } else if (packUnit === 'ml' && (targetUnit === 'liters' || targetUnit === 'l')) {
+            value = value / 1000;
+          } else if (packUnit === 'kg' && (targetUnit === 'grams' || targetUnit === 'g')) {
+            value = value * 1000;
+          } else if ((packUnit === 'liters' || packUnit === 'l') && targetUnit === 'ml') {
+            value = value * 1000;
+          }
+        }
+        total += value;
+      });
+      setFormQuantity(parseFloat(total.toFixed(3)));
+    }
+  }, [packDistribution, formUnit]);
+
   // Add Options drawer & forms state
-  const [activeModal, setActiveModal] = useState<'user' | 'department' | 'shelf' | 'category' | 'product_choices' | null>(null);
+  const [activeModal, setActiveModal] = useState<'user' | 'department' | 'category' | 'product_choices' | null>(null);
 
   // Category form state
   const [catName, setCatName] = useState('');
   const [catDesc, setCatDesc] = useState('');
-
-  // Shelf form state
-  const [shelfName, setShelfName] = useState('');
 
   // Department form state
   const [deptName, setDeptName] = useState('');
@@ -193,11 +218,11 @@ export const Inventory: React.FC<InventoryProps> = ({
     setFormName('');
     setFormUnit('kg');
     setFormQuantity(0);
-    setFormPrice(0);
     setFormDescription('');
     setFormImageUrl('');
     setFormCategoryId('');
-    setFormShelfId('');
+    setFormShelfLocation('');
+    setPackDistribution([]);
     setFormStatus('In Stock');
     setProductImageFile(null);
     setProductImagePreview(null);
@@ -250,11 +275,11 @@ export const Inventory: React.FC<InventoryProps> = ({
     setFormName(item.name);
     setFormUnit(item.unit);
     setFormQuantity(item.quantity);
-    setFormPrice(item.price);
     setFormDescription(item.description ?? '');
     setFormImageUrl(item.image_url ?? '');
     setFormCategoryId(item.category_id ?? '');
-    setFormShelfId(item.shelf_id ?? '');
+    setFormShelfLocation(item.shelf_location ?? '');
+    setPackDistribution(item.pack_distribution || []);
     setFormStatus(item.status);
     setProductImageFile(null);
     setProductImagePreview(null);
@@ -346,11 +371,11 @@ export const Inventory: React.FC<InventoryProps> = ({
         name: formName.trim(),
         unit: formUnit,
         quantity: Number(formQuantity),
-        price: Number(formPrice),
         description: formDescription || null,
         image_url: finalImageUrl || null,
         category_id: formCategoryId || null,
-        shelf_id: formShelfId || null,
+        shelf_location: formShelfLocation || null,
+        pack_distribution: packDistribution && packDistribution.length > 0 ? packDistribution : null,
         status: formStatus,
         created_by: userProfile.id,
       };
@@ -397,25 +422,7 @@ export const Inventory: React.FC<InventoryProps> = ({
     }
   };
 
-  const handleAddShelfSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!shelfName.trim()) return;
-    setSaving(true);
-    try {
-      const { error } = await supabase
-        .from('kitchen_shelves')
-        .insert([{ name: shelfName.trim() }]);
-      if (error) throw error;
-      onRefreshShelves();
-      showToast(`Shelf location "${shelfName.trim()}" added successfully!`, 'success');
-      setActiveModal(null);
-      setShelfName('');
-    } catch (err: any) {
-      showToast(err.message || 'Failed to add shelf location', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
+
 
   const handleAddDeptSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -523,7 +530,6 @@ export const Inventory: React.FC<InventoryProps> = ({
     .sort((a, b) => {
       if (sortBy === 'name') return a.name.localeCompare(b.name);
       if (sortBy === 'quantity') return b.quantity - a.quantity;
-      if (sortBy === 'price') return b.price - a.price;
       return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
     });
 
@@ -774,8 +780,7 @@ export const Inventory: React.FC<InventoryProps> = ({
               ] : [
                 { value: 'updated', label: 'Latest' },
                 { value: 'name', label: 'Name' },
-                { value: 'quantity', label: 'Quantity' },
-                { value: 'price', label: 'Price' }
+                { value: 'quantity', label: 'Quantity' }
               ]}
               value={sortBy}
               onChange={(val) => setSortBy(val as any)}
@@ -1093,28 +1098,6 @@ export const Inventory: React.FC<InventoryProps> = ({
                   }}>
                     {item.status === 'In Stock' ? 'In Stock' : item.status === 'Low Stock' ? 'Low' : 'Out'}
                   </div>
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (navigator.share) {
-                        navigator.share({ title: item.name, text: `${item.name} - Qty: ${item.quantity} ${item.unit}` }).catch(() => { });
-                      }
-                    }}
-                    style={{
-                      position: 'absolute', top: '8px', right: '8px',
-                      width: '30px', height: '30px', borderRadius: '50%',
-                      background: 'rgba(255, 255, 255, 0.85)',
-                      border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      color: '#2c2518', cursor: 'pointer',
-                      boxShadow: '0 2px 6px rgba(0, 0, 0, 0.12)',
-                      transition: 'transform var(--transition-fast)',
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.1)'}
-                    onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
-                  >
-                    <Share2 size={13} />
-                  </button>
                 </div>
 
                 <div style={{ marginTop: '10px', padding: '0 4px', display: 'flex', flexDirection: 'column', gap: '3px', paddingBottom: '32px' }}>
@@ -1150,11 +1133,11 @@ export const Inventory: React.FC<InventoryProps> = ({
                     })()}
                   </div>
 
-                  {item.shelf_id && (
+                  {item.shelf_location && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '3px', color: 'var(--text-muted)', fontSize: '10px', marginTop: '2px' }}>
                       <span>📍</span>
                       <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '120px' }}>
-                        {shelves.find(s => s.id === item.shelf_id)?.name || 'Unknown Shelf'}
+                        {item.shelf_location}
                       </span>
                     </div>
                   )}
@@ -1188,7 +1171,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                   fontSize: '13px', fontWeight: 700,
                   boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.4)'
                 }}>
-                  ₹{item.price.toFixed(0)}
+                  {item.quantity} {item.unit}
                 </div>
               </div>
             ))
@@ -1196,7 +1179,6 @@ export const Inventory: React.FC<InventoryProps> = ({
             /* KITCHEN - LIST VIEW */
             filteredItems.map((item) => {
               const cat = categories.find(c => c.id === item.category_id);
-              const shelf = shelves.find(s => s.id === item.shelf_id);
               return (
                 <div
                   key={item.id}
@@ -1254,8 +1236,8 @@ export const Inventory: React.FC<InventoryProps> = ({
                           {cat.name}
                         </span>
                       )}
-                      {shelf && (
-                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>📍 {shelf.name}</span>
+                      {item.shelf_location && (
+                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>📍 {item.shelf_location}</span>
                       )}
                     </div>
                   </div>
@@ -1270,7 +1252,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                     }}>
                       {item.status === 'In Stock' ? '✓ In Stock' : item.status === 'Low Stock' ? '⚠ Low' : '✕ Out'}
                     </span>
-                    <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>₹{item.price.toFixed(0)}</span>
+                    <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>{item.quantity} {item.unit}</span>
                   </div>
                 </div>
               );
@@ -1816,10 +1798,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                     </span>
                     <span style={{ fontWeight: 500 }}>
                       {currentItem.status === 'In Stock'
-                        ? (() => {
-                          const shelf = shelves.find(s => s.id === currentItem.shelf_id);
-                          return `In Stock${shelf?.name ? ` • Located at ${shelf.name}` : ''}`;
-                        })()
+                        ? `In Stock${currentItem.shelf_location ? ` • Located at ${currentItem.shelf_location}` : ''}`
                         : currentItem.status === 'Low Stock'
                           ? `Low Stock (${currentItem.quantity} ${currentItem.unit} left)`
                           : `Out of Stock`
@@ -1830,12 +1809,8 @@ export const Inventory: React.FC<InventoryProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '8px 0' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span style={{ fontSize: '22px', fontWeight: 800, fontFamily: 'var(--font-heading)', color: 'var(--text-primary)' }}>
-                        ₹{currentItem.price.toFixed(2)}
+                        {currentItem.quantity} {currentItem.unit}
                       </span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                      <Star size={16} fill="#f4c430" color="#f4c430" />
-                      <span>4.5 Rating</span>
                     </div>
                   </div>
 
@@ -1868,6 +1843,26 @@ export const Inventory: React.FC<InventoryProps> = ({
                       )}
                     </p>
                   </div>
+
+                  {currentItem.pack_distribution && currentItem.pack_distribution.length > 0 && (
+                    <div style={{ margin: '14px 0' }}>
+                      <h4 style={{ fontSize: '15px', fontWeight: 700, fontFamily: 'var(--font-heading)', marginBottom: '6px', color: 'var(--text-primary)' }}>
+                        Pack Breakdown
+                      </h4>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {currentItem.pack_distribution.map((pack: any, idx: number) => (
+                          <div key={idx} style={{
+                            display: 'flex', justifyContent: 'space-between',
+                            background: 'var(--input-bg)', border: '1px solid var(--glass-border)',
+                            borderRadius: '10px', padding: '8px 12px', fontSize: '12px', color: 'var(--text-secondary)'
+                          }}>
+                            <span>📦 {pack.count} {pack.count === 1 ? 'pack' : 'packs'}</span>
+                            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{pack.size} {pack.unit} each</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div style={{
                     background: 'linear-gradient(135deg, rgba(233, 159, 22, 0.1) 0%, rgba(255, 107, 107, 0.08) 100%)',
@@ -1943,14 +1938,19 @@ export const Inventory: React.FC<InventoryProps> = ({
                             min="0"
                             value={formQuantity}
                             onChange={(e) => setFormQuantity(parseInt(e.target.value) || 0)}
-                            disabled={saving}
+                            disabled={saving || packDistribution.length > 0}
                             style={{ flex: 1 }}
                           />
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                            <button type="button" onClick={() => handleQuantityStep(1)} style={{ background: 'var(--input-bg)', border: '1px solid var(--glass-border)', borderRadius: '4px', padding: '2px 8px', fontSize: '10px', color: 'var(--text-primary)' }}>▲</button>
-                            <button type="button" onClick={() => handleQuantityStep(-1)} style={{ background: 'var(--input-bg)', border: '1px solid var(--glass-border)', borderRadius: '4px', padding: '2px 8px', fontSize: '10px', color: 'var(--text-primary)' }}>▼</button>
+                            <button type="button" onClick={() => !saving && packDistribution.length === 0 && handleQuantityStep(1)} style={{ background: 'var(--input-bg)', border: '1px solid var(--glass-border)', borderRadius: '4px', padding: '2px 8px', fontSize: '10px', color: 'var(--text-primary)', opacity: packDistribution.length > 0 ? 0.5 : 1, cursor: packDistribution.length > 0 ? 'not-allowed' : 'pointer' }}>▲</button>
+                            <button type="button" onClick={() => !saving && packDistribution.length === 0 && handleQuantityStep(-1)} style={{ background: 'var(--input-bg)', border: '1px solid var(--glass-border)', borderRadius: '4px', padding: '2px 8px', fontSize: '10px', color: 'var(--text-primary)', opacity: packDistribution.length > 0 ? 0.5 : 1, cursor: packDistribution.length > 0 ? 'not-allowed' : 'pointer' }}>▼</button>
                           </div>
                         </div>
+                        {packDistribution.length > 0 && (
+                          <div style={{ fontSize: '10px', color: 'var(--primary-accent)', marginTop: '4px', fontWeight: 600 }}>
+                            Calculated from Pack Breakdown
+                          </div>
+                        )}
                       </div>
 
                       <div className="glass-input-group">
@@ -1965,20 +1965,102 @@ export const Inventory: React.FC<InventoryProps> = ({
                       </div>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                      <div className="glass-input-group">
-                        <label className="glass-input-label">Price (₹) *</label>
-                        <input
-                          type="number"
-                          className="glass-input"
-                          required
-                          min="0"
-                          value={formPrice}
-                          onChange={(e) => setFormPrice(parseInt(e.target.value) || 0)}
-                          disabled={saving}
-                        />
+                    {/* Pack Breakdown Section */}
+                    <div style={{
+                      background: 'rgba(255, 255, 255, 0.03)',
+                      border: '1px solid var(--glass-border)',
+                      borderRadius: '16px',
+                      padding: '14px',
+                      marginBottom: '16px'
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>Pack Breakdown (Optional)</span>
+                        <button
+                          type="button"
+                          onClick={() => setPackDistribution([...packDistribution, { count: 1, size: 0, unit: formUnit }])}
+                          style={{
+                            padding: '4px 8px', borderRadius: '8px',
+                            background: 'var(--primary-gradient)', color: 'var(--accent-text)',
+                            border: 'none', fontSize: '11px', fontWeight: 700,
+                            cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px'
+                          }}
+                        >
+                          <Plus size={12} /> Add Pack
+                        </button>
                       </div>
 
+                      {packDistribution.length === 0 ? (
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', textAlign: 'center', padding: '6px 0' }}>
+                          No pack distribution specified. Click "+ Add Pack" to define packs.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {packDistribution.map((pack, idx) => (
+                            <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input
+                                type="number"
+                                className="glass-input"
+                                style={{ width: '60px', marginBottom: 0, padding: '6px 8px', height: '36px', textAlign: 'center' }}
+                                placeholder="Qty"
+                                min="1"
+                                value={pack.count || ''}
+                                onChange={(e) => {
+                                  const updated = [...packDistribution];
+                                  updated[idx].count = parseInt(e.target.value) || 0;
+                                  setPackDistribution(updated);
+                                }}
+                                disabled={saving}
+                              />
+                              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>packs of</span>
+                              <input
+                                type="number"
+                                className="glass-input"
+                                style={{ width: '80px', marginBottom: 0, padding: '6px 8px', height: '36px', textAlign: 'center' }}
+                                placeholder="Size"
+                                min="0"
+                                step="any"
+                                value={pack.size || ''}
+                                onChange={(e) => {
+                                  const updated = [...packDistribution];
+                                  updated[idx].size = parseFloat(e.target.value) || 0;
+                                  setPackDistribution(updated);
+                                }}
+                                disabled={saving}
+                              />
+                              <input
+                                type="text"
+                                className="glass-input"
+                                style={{ width: '65px', marginBottom: 0, padding: '6px 8px', height: '36px', textAlign: 'center' }}
+                                placeholder="Unit"
+                                value={pack.unit}
+                                onChange={(e) => {
+                                  const updated = [...packDistribution];
+                                  updated[idx].unit = e.target.value;
+                                  setPackDistribution(updated);
+                                }}
+                                disabled={saving}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPackDistribution(packDistribution.filter((_, i) => i !== idx));
+                                }}
+                                style={{
+                                  background: 'var(--status-danger-bg)', border: 'none',
+                                  borderRadius: '8px', width: '36px', height: '36px',
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                  color: 'var(--status-danger)', cursor: 'pointer'
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                       <div className="glass-input-group">
                         <label className="glass-input-label">Status *</label>
                         <CustomDropdown
@@ -1989,9 +2071,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                           placeholder="Select status"
                         />
                       </div>
-                    </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                       <div className="glass-input-group">
                         <label className="glass-input-label">Category</label>
                         <CustomDropdown
@@ -2002,17 +2082,18 @@ export const Inventory: React.FC<InventoryProps> = ({
                           placeholder="Select category"
                         />
                       </div>
+                    </div>
 
-                      <div className="glass-input-group">
-                        <label className="glass-input-label">Shelf Location</label>
-                        <CustomDropdown
-                          options={shelves.map(s => ({ value: s.id, label: s.name }))}
-                          value={formShelfId}
-                          onChange={setFormShelfId}
-                          disabled={saving}
-                          placeholder="Select shelf"
-                        />
-                      </div>
+                    <div className="glass-input-group">
+                      <label className="glass-input-label">Shelf Location</label>
+                      <input
+                        type="text"
+                        className="glass-input"
+                        placeholder="e.g. Shelf A, Cold Storage Room, Pantry Rack 3"
+                        value={formShelfLocation}
+                        onChange={(e) => setFormShelfLocation(e.target.value)}
+                        disabled={saving}
+                      />
                     </div>
 
                     <div className="glass-input-group" style={{ marginBottom: '20px' }}>
@@ -2195,31 +2276,17 @@ export const Inventory: React.FC<InventoryProps> = ({
               )}
 
               {role === 'Leader' && (
-                <>
-                  <div
-                    className="glass-panel"
-                    onClick={() => setActiveModal('shelf')}
-                    style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px', cursor: 'pointer' }}
-                  >
-                    <div style={{ width: '38px', height: '38px', borderRadius: '50%', background: 'rgba(8, 145, 178, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0891b2' }}>
-                      <MapPin size={18} />
-                    </div>
-                    <span style={{ fontSize: '15px', fontWeight: 600, flex: 1 }}>Shelf Location</span>
-                    <ChevronRight size={18} color="var(--text-muted)" />
+                <div
+                  className="glass-panel"
+                  onClick={() => setActiveModal('category')}
+                  style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px', cursor: 'pointer' }}
+                >
+                  <div style={{ width: '38px', height: '38px', borderRadius: '50%', background: 'rgba(5, 150, 105, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#059669' }}>
+                    <Layers size={18} />
                   </div>
-
-                  <div
-                    className="glass-panel"
-                    onClick={() => setActiveModal('category')}
-                    style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px', cursor: 'pointer' }}
-                  >
-                    <div style={{ width: '38px', height: '38px', borderRadius: '50%', background: 'rgba(5, 150, 105, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#059669' }}>
-                      <Layers size={18} />
-                    </div>
-                    <span style={{ fontSize: '15px', fontWeight: 600, flex: 1 }}>Category</span>
-                    <ChevronRight size={18} color="var(--text-muted)" />
-                  </div>
-                </>
+                  <span style={{ fontSize: '15px', fontWeight: 600, flex: 1 }}>Category</span>
+                  <ChevronRight size={18} color="var(--text-muted)" />
+                </div>
               )}
             </div>
           </div>
@@ -2271,39 +2338,7 @@ export const Inventory: React.FC<InventoryProps> = ({
         </div>
       )}
 
-      {/* Add Shelf Drawer */}
-      {activeModal === 'shelf' && (
-        <div className="bottom-drawer-overlay" onClick={() => !saving && setActiveModal(null)}>
-          <div className="bottom-drawer" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <h3 style={{ fontSize: '18px', fontWeight: 700 }}>Add Shelf Location</h3>
-              <button
-                onClick={() => setActiveModal(null)}
-                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={handleAddShelfSubmit}>
-              <div className="glass-input-group">
-                <label className="glass-input-label">Shelf Name *</label>
-                <input
-                  type="text"
-                  className="glass-input"
-                  placeholder="e.g. Shelf A, Cold Storage Room, Pantry Rack 3"
-                  required
-                  value={shelfName}
-                  onChange={(e) => setShelfName(e.target.value)}
-                  disabled={saving}
-                />
-              </div>
-              <button type="submit" className="btn-primary" style={{ width: '100%', marginTop: '20px' }} disabled={saving}>
-                {saving ? <Loader size={16} style={{ animation: 'spin 1s linear infinite' }} /> : 'Add Shelf Location'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+
 
       {/* Add Department Drawer */}
       {activeModal === 'department' && (

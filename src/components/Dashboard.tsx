@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Search, TrendingUp, TrendingDown, AlertTriangle,
   PackageOpen, LayoutGrid, ShoppingBag, Users2, Crown,
@@ -12,6 +12,10 @@ interface DashboardProps {
   items: KitchenInventoryItem[];
   onNavigateToTab: (tab: string) => void;
   activeDepartment?: Department | null;
+  departments?: Department[];
+  setActiveDepartment?: (dept: Department | null) => void;
+  currentTab?: string;
+  setCurrentTab?: (tab: any) => void;
 }
 
 const ROLE_ICONS: Record<string, React.ReactNode> = {
@@ -19,6 +23,17 @@ const ROLE_ICONS: Record<string, React.ReactNode> = {
   Leader: <Shield size={14} />,
   Sevak: <Star size={14} />,
   Bhakto: <Users2 size={14} />,
+};
+
+const getDeptLogo = (deptName: string) => {
+  const lower = deptName.toLowerCase();
+  if (lower.includes('amazon') || lower.includes('return')) {
+    return '/AR.png';
+  }
+  if (lower.includes('kitchen') || lower.includes('food') || lower.includes('cook')) {
+    return '/KI.png';
+  }
+  return '/logo.png';
 };
 
 const getGreeting = () => {
@@ -33,17 +48,35 @@ export const Dashboard: React.FC<DashboardProps> = ({
   items,
   onNavigateToTab,
   activeDepartment,
+  departments = [],
+  setActiveDepartment,
+  currentTab,
+  setCurrentTab,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSlide, setActiveSlide] = useState(0);
   const [returns, setReturns] = useState<AmazonReturn[]>([]);
 
+  const [isDeptDropdownOpen, setIsDeptDropdownOpen] = useState(false);
+  const deptDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (deptDropdownRef.current && !deptDropdownRef.current.contains(event.target as Node)) {
+        setIsDeptDropdownOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
   const isAmazonMode = activeDepartment ? activeDepartment.name.toLowerCase().includes('amazon') : false;
   const deptName = activeDepartment?.name ?? null;
 
   // Dept-aware theme accent for banner
   const deptAccent = isAmazonMode
-    ? { h: '220', s: '80%', l: '60%', banner: 'linear-gradient(135deg, rgba(59, 130, 246, 0.5) 0%, rgba(139, 92, 246, 0.25) 100%)' }
+    ? { h: '150', s: '80%', l: '45%', banner: 'linear-gradient(135deg, rgba(16, 185, 129, 0.5) 0%, rgba(4, 120, 87, 0.4) 100%)' }
     : { h: '40', s: '85%', l: '55%', banner: '' }; // empty = use CSS default
 
   const role = userProfile.role;
@@ -263,13 +296,108 @@ export const Dashboard: React.FC<DashboardProps> = ({
             {ROLE_ICONS[role]}
             {ROLE_LABELS[role]}
           </div>
-          {/* <button className="btn-icon" onClick={handleRefresh}> */}
-          {/* <RefreshCw size={16} className={loadingReturns ? 'animate-spin' : ''} /> */}
-          {isAmazonMode ? (
-            <img src="/AR.png" alt="AR" style={{ width: '36px', height: '36px', borderRadius: '50%' }} />
+          <div 
+            ref={userProfile.role === 'Karyakarta' ? deptDropdownRef : undefined}
+            style={{ position: 'relative', display: 'flex', alignItems: 'center' }}
+          >
+            <div
+              onClick={() => {
+                if (userProfile.role === 'Karyakarta') {
+                  setIsDeptDropdownOpen(!isDeptDropdownOpen);
+                }
+              }}
+              style={{
+                cursor: userProfile.role === 'Karyakarta' ? 'pointer' : 'default',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '4px',
+                borderRadius: '50%',
+                background: isDeptDropdownOpen ? 'rgba(255,255,255,0.1)' : 'transparent',
+                transition: 'background 0.2s',
+              }}
+            >
+              <img 
+                src={getDeptLogo(activeDepartment?.name || '')} 
+                alt="dept logo" 
+                style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover', border: '1.5px solid var(--glass-border)' }} 
+              />
+            </div>
 
-          ) : (<img src="/KI.png" alt="AR" style={{ width: '36px', height: '36px', borderRadius: '50%' }} />)}
-          {/* </button> */}
+            {/* Dropdown Options */}
+            {isDeptDropdownOpen && userProfile.role === 'Karyakarta' && (
+              <div style={{
+                position: 'absolute',
+                top: '110%',
+                right: '0',
+                width: '220px',
+                background: 'var(--bg-main)',
+                border: '1px solid var(--glass-border)',
+                borderRadius: '16px',
+                boxShadow: 'var(--glass-shadow)',
+                backdropFilter: 'blur(20px)',
+                WebkitBackdropFilter: 'blur(20px)',
+                zIndex: 200,
+                padding: '8px',
+                animation: 'fadeIn 0.2s ease-out'
+              }}>
+                <div style={{ padding: '6px 12px', fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Switch Department
+                </div>
+                {departments.map((dept) => (
+                  <button
+                    key={dept.id}
+                    onClick={() => {
+                      if (setActiveDepartment) {
+                        setActiveDepartment(dept);
+                        localStorage.setItem('hcc_active_department_id', dept.id);
+                      }
+                      setIsDeptDropdownOpen(false);
+                      const isKitchenOrAmazon = dept.name.toLowerCase().includes('kitchen') || dept.name.toLowerCase().includes('amazon');
+                      if (setCurrentTab && currentTab === 'scan' && isKitchenOrAmazon) {
+                        setCurrentTab('home');
+                      }
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      width: '100%',
+                      padding: '10px 12px',
+                      background: activeDepartment?.id === dept.id ? 'var(--glass-bg-hover)' : 'transparent',
+                      border: 'none',
+                      borderRadius: '10px',
+                      color: activeDepartment?.id === dept.id ? 'var(--text-primary)' : 'var(--text-secondary)',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      transition: 'all 0.2s'
+                    }}
+                    onMouseEnter={(e) => {
+                      if (activeDepartment?.id !== dept.id) {
+                        e.currentTarget.style.background = 'var(--glass-bg-hover)';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (activeDepartment?.id !== dept.id) {
+                        e.currentTarget.style.background = 'transparent';
+                      }
+                    }}
+                  >
+                    <img 
+                      src={getDeptLogo(dept.name)} 
+                      alt={dept.name} 
+                      style={{ width: '28px', height: '28px', borderRadius: '8px', objectFit: 'cover' }} 
+                    />
+                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {dept.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -297,7 +425,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               transform: 'translateY(-50%)',
               fontSize: slides[activeSlide]?.watermark.length > 8 ? '48px' : '72px',
               fontWeight: 900,
-              color: 'rgba(233, 159, 22, 0.05)',
+              color: isAmazonMode ? 'rgba(16, 185, 129, 0.06)' : 'rgba(233, 159, 22, 0.05)',
               fontFamily: 'var(--font-heading)',
               letterSpacing: '0.05em',
               pointerEvents: 'none',

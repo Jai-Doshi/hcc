@@ -9,7 +9,18 @@ import { UsersPage } from './components/Users';
 import { Settings } from './components/Settings';
 import { restoreSession } from './lib/auth';
 import { supabase, getItemStatus, getInitials, ROLE_COLORS, ROLE_LABELS } from './lib/supabase';
-import type { Profile, KitchenInventoryItem, KitchenCategory, KitchenShelf, Department } from './lib/supabase';
+import type { Profile, KitchenInventoryItem, KitchenCategory, Department } from './lib/supabase';
+
+const getDeptLogo = (deptName: string) => {
+  const lower = deptName.toLowerCase();
+  if (lower.includes('amazon') || lower.includes('return')) {
+    return '/AR.png';
+  }
+  if (lower.includes('kitchen') || lower.includes('food') || lower.includes('cook')) {
+    return '/KI.png';
+  }
+  return '/logo.png'; // default fallback
+};
 
 function App() {
   const [view, setView] = useState<'splash' | 'login' | 'register' | 'app'>('splash');
@@ -22,10 +33,25 @@ function App() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [activeDepartment, setActiveDepartment] = useState<Department | null>(null);
 
+  // Department Switcher States
+  const [isDeptDropdownOpen, setIsDeptDropdownOpen] = useState(false);
+  const deptDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (deptDropdownRef.current && !deptDropdownRef.current.contains(event.target as Node)) {
+        setIsDeptDropdownOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
   // Live Inventory Items State
   const [items, setItems] = useState<KitchenInventoryItem[]>([]);
   const [categories, setCategories] = useState<KitchenCategory[]>([]);
-  const [shelves, setShelves] = useState<KitchenShelf[]>([]);
 
   // Toast Notification State
   interface ToastMessage {
@@ -86,7 +112,6 @@ function App() {
     if (view === 'app' && userProfile && isKitchen) {
       fetchInventory();
       fetchCategories();
-      fetchShelves();
     }
   }, [view, userProfile, activeDepartment]);
 
@@ -106,13 +131,7 @@ function App() {
     if (data) setCategories(data as KitchenCategory[]);
   };
 
-  const fetchShelves = async () => {
-    const { data } = await supabase
-      .from('kitchen_shelves')
-      .select('*')
-      .order('name');
-    if (data) setShelves(data as KitchenShelf[]);
-  };
+
 
   // ─── Sync theme ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -213,8 +232,26 @@ function App() {
     );
   }
 
+  const isAmazon = activeDepartment ? activeDepartment.name.toLowerCase().includes('amazon') : false;
+
+  const getThemeStyles = () => {
+    if (isAmazon) {
+      return {
+        '--primary-accent': '#10b981',
+        '--primary-gradient': 'linear-gradient(135deg, #10b981 0%, #047857 100%)',
+        '--accent-glow': isDarkMode ? '0 4px 20px rgba(16, 185, 129, 0.25)' : '0 4px 15px rgba(16, 185, 129, 0.4)',
+        '--active-tab-indicator': '#10b981',
+        '--accent-text': '#ffffff',
+      } as React.CSSProperties;
+    }
+    return {} as React.CSSProperties;
+  };
+
   return (
-    <div className={`app-container ${isDarkMode ? 'dark-theme' : ''} ${view === 'app' ? 'app-logged-in' : 'app-auth-flow'}`}>
+    <div 
+      className={`app-container ${isDarkMode ? 'dark-theme' : ''} ${view === 'app' ? 'app-logged-in' : 'app-auth-flow'}`}
+      style={getThemeStyles()}
+    >
       {view === 'splash' && (
         <Splash
           onGetStarted={() => setView('login')}
@@ -238,11 +275,153 @@ function App() {
             <div className="app-main-layout">
               {/* Side Navigation Sidebar - Desktop Only */}
               <aside className="side-navigation">
-                <div className="side-nav-brand">
-                  <div className="side-nav-logo">
-                    <Package size={22} color="var(--accent-text)" />
+                <div 
+                  ref={userProfile.role === 'Karyakarta' ? deptDropdownRef : undefined}
+                  style={{ position: 'relative', marginBottom: '32px' }}
+                >
+                  <div 
+                    className="side-nav-brand"
+                    onClick={() => {
+                      if (userProfile.role === 'Karyakarta') {
+                        setIsDeptDropdownOpen(!isDeptDropdownOpen);
+                      }
+                    }}
+                    style={{ 
+                      cursor: userProfile.role === 'Karyakarta' ? 'pointer' : 'default',
+                      userSelect: 'none',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      padding: '8px',
+                      borderRadius: '16px',
+                      background: isDeptDropdownOpen ? 'rgba(255,255,255,0.06)' : 'transparent',
+                      transition: 'background 0.2s',
+                      marginBottom: 0
+                    }}
+                    onMouseEnter={(e) => {
+                      if (userProfile.role === 'Karyakarta') {
+                        e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (userProfile.role === 'Karyakarta' && !isDeptDropdownOpen) {
+                        e.currentTarget.style.background = 'transparent';
+                      }
+                    }}
+                  >
+                    <div 
+                      className="side-nav-logo" 
+                      style={{ 
+                        overflow: 'hidden', 
+                        padding: 0,
+                        width: '40px',
+                        height: '40px',
+                        borderRadius: '12px',
+                        background: 'none',
+                        flexShrink: 0,
+                        border: '1px solid var(--glass-border)'
+                      }}
+                    >
+                      <img 
+                        src={getDeptLogo(activeDepartment?.name || '')} 
+                        alt={activeDepartment?.name || 'Logo'} 
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+                      />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+                      <span 
+                        className="side-nav-title" 
+                        style={{ 
+                          fontSize: '16px', 
+                          fontWeight: 800,
+                          color: 'var(--text-primary)',
+                          whiteSpace: 'nowrap', 
+                          overflow: 'hidden', 
+                          textOverflow: 'ellipsis',
+                          lineHeight: '1.2'
+                        }}
+                      >
+                        {activeDepartment?.name || 'Gostock'}
+                      </span>
+                      {userProfile.role === 'Karyakarta' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginTop: '2px' }}>
+                          <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 500 }}>
+                            Switch department
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <span className="side-nav-title">Gostock</span>
+
+                  {/* Dropdown Menu */}
+                  {isDeptDropdownOpen && userProfile.role === 'Karyakarta' && (
+                    <div style={{
+                      position: 'absolute',
+                      top: '105%',
+                      left: '0',
+                      width: '240px',
+                      background: 'var(--bg-main)',
+                      border: '1px solid var(--glass-border)',
+                      borderRadius: '16px',
+                      boxShadow: 'var(--glass-shadow)',
+                      backdropFilter: 'blur(20px)',
+                      WebkitBackdropFilter: 'blur(20px)',
+                      zIndex: 200,
+                      padding: '8px',
+                      animation: 'fadeIn 0.2s ease-out'
+                    }}>
+                      <div style={{ padding: '6px 12px', fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        Switch Department
+                      </div>
+                      {departments.map((dept) => (
+                        <button
+                          key={dept.id}
+                          onClick={() => {
+                            setActiveDepartment(dept);
+                            localStorage.setItem('hcc_active_department_id', dept.id);
+                            setIsDeptDropdownOpen(false);
+                            const isKitchenOrAmazon = dept.name.toLowerCase().includes('kitchen') || dept.name.toLowerCase().includes('amazon');
+                            if (currentTab === 'scan' && isKitchenOrAmazon) setCurrentTab('home');
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '12px',
+                            width: '100%',
+                            padding: '10px 12px',
+                            background: activeDepartment?.id === dept.id ? 'var(--glass-bg-hover)' : 'transparent',
+                            border: 'none',
+                            borderRadius: '10px',
+                            color: activeDepartment?.id === dept.id ? 'var(--text-primary)' : 'var(--text-secondary)',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            transition: 'all 0.2s'
+                          }}
+                          onMouseEnter={(e) => {
+                            if (activeDepartment?.id !== dept.id) {
+                              e.currentTarget.style.background = 'var(--glass-bg-hover)';
+                            }
+                          }}
+                          onMouseLeave={(e) => {
+                            if (activeDepartment?.id !== dept.id) {
+                              e.currentTarget.style.background = 'transparent';
+                            }
+                          }}
+                        >
+                          <img 
+                            src={getDeptLogo(dept.name)} 
+                            alt={dept.name} 
+                            style={{ width: '28px', height: '28px', borderRadius: '8px', objectFit: 'cover' }} 
+                          />
+                          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {dept.name}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="side-nav-links">
@@ -336,51 +515,6 @@ function App() {
 
               {/* Main Content Area based on Tab */}
               <div className="main-content-wrapper">
-                {/* Unified Top Department Selector Bar */}
-                {userProfile.role === 'Karyakarta' && (
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '12px 24px',
-                    background: 'var(--glass-bg)',
-                    borderBottom: '1px solid var(--glass-border)',
-                    backdropFilter: 'blur(20px)',
-                    zIndex: 10
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)' }}>Department:</span>
-                      <select
-                        value={activeDepartment?.id || ''}
-                        onChange={(e) => {
-                          const dept = departments.find(d => d.id === e.target.value) || null;
-                          setActiveDepartment(dept);
-                          if (dept) {
-                            localStorage.setItem('hcc_active_department_id', dept.id);
-                            const isKitchenOrAmazon = dept.name.toLowerCase().includes('kitchen') || dept.name.toLowerCase().includes('amazon');
-                            if (currentTab === 'scan' && isKitchenOrAmazon) setCurrentTab('home');
-                          }
-                        }}
-                        style={{
-                          background: 'rgba(255, 255, 255, 0.05)',
-                          border: '1px solid var(--glass-border)',
-                          borderRadius: '8px',
-                          padding: '4px 10px',
-                          color: 'var(--text-primary)',
-                          fontWeight: 600,
-                          outline: 'none',
-                          cursor: 'pointer',
-                          fontSize: '13px'
-                        }}
-                      >
-                        {departments.map(d => (
-                          <option key={d.id} value={d.id} style={{ background: 'var(--bg-primary, #080911)', color: '#fff' }}>{d.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                   {currentTab === 'home' && (
                     <Dashboard
@@ -388,6 +522,10 @@ function App() {
                       items={items}
                       onNavigateToTab={(tab) => setCurrentTab(tab as any)}
                       activeDepartment={activeDepartment}
+                      departments={departments}
+                      setActiveDepartment={setActiveDepartment}
+                      currentTab={currentTab}
+                      setCurrentTab={setCurrentTab}
                     />
                   )}
                   {currentTab === 'inventory' && (
@@ -395,13 +533,11 @@ function App() {
                       userProfile={userProfile}
                       items={items}
                       categories={categories}
-                      shelves={shelves}
                       onAddItem={handleAddItem}
                       onEditItem={handleEditItem}
                       onDeleteItem={handleDeleteItem}
                       onRefreshItems={fetchInventory}
                       onRefreshCategories={fetchCategories}
-                      onRefreshShelves={fetchShelves}
                       showToast={showToast}
                       activeDepartment={activeDepartment}
                       departments={departments}
@@ -430,7 +566,6 @@ function App() {
                       onUpdateProfile={(updated) => setUserProfile(updated)}
                       showToast={showToast}
                       onRefreshCategories={fetchCategories}
-                      onRefreshShelves={fetchShelves}
                     />
                   )}
                 </div>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   LogOut, Moon, Sun, Database, Camera, Loader,
-  User, SlidersHorizontal, ChevronLeft, ShieldCheck, Crown, Shield, Star, Users2, ChevronRight,
+  User, SlidersHorizontal, ChevronLeft, ShieldCheck, Crown, Shield, Star, Users2, ChevronRight, ChevronDown,
   List, Trash2, Edit, Plus, Search, Mail, Lock
 } from 'lucide-react';
 import * as LucideIcons from 'lucide-react';
@@ -18,7 +18,6 @@ interface SettingsProps {
   onUpdateProfile?: (updated: Profile) => void;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   onRefreshCategories?: () => void;
-  onRefreshShelves?: () => void;
 }
 
 export const Settings: React.FC<SettingsProps> = ({
@@ -29,7 +28,6 @@ export const Settings: React.FC<SettingsProps> = ({
   onUpdateProfile,
   showToast,
   onRefreshCategories,
-  onRefreshShelves,
 }) => {
   const [department, setDepartment] = useState<Department | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -47,11 +45,11 @@ export const Settings: React.FC<SettingsProps> = ({
   const [savingInfo, setSavingInfo] = useState(false);
 
   // My List Management State
-  const [activeTab, setActiveTab] = useState<'departments' | 'categories' | 'shelves' | 'events'>('departments');
+  const [activeTab, setActiveTab] = useState<'departments' | 'categories' | 'events'>('departments');
+  const [expandedDeptId, setExpandedDeptId] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [categories, setCategories] = useState<KitchenCategory[]>([]);
-  const [shelves, setShelves] = useState<any[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -81,15 +79,7 @@ export const Settings: React.FC<SettingsProps> = ({
   const [catColor, setCatColor] = useState('#f59e0b');
   const [catDeptId, setCatDeptId] = useState<string | null>(null);
 
-  // Shelf fields
-  const [shelfName, setShelfName] = useState('');
-  const [shelfNum, setShelfNum] = useState('');
-  const [shelfType, setShelfType] = useState('shelf');
-  const [shelfDoorsCount, setShelfDoorsCount] = useState(0);
-  const [shelfHasDoors, setShelfHasDoors] = useState(true);
-  const [shelfTempZone, setShelfTempZone] = useState('ambient');
-  const [shelfNotes, setShelfNotes] = useState('');
-  const [shelfDeptId, setShelfDeptId] = useState<string | null>(null);
+
 
   const isSuperAdmin = userProfile.role === 'Karyakarta';
   const isBhakto = userProfile.role === 'Bhakto';
@@ -160,8 +150,7 @@ export const Settings: React.FC<SettingsProps> = ({
       const catsRes = await supabase.from('kitchen_categories').select('*').order('name');
       if (catsRes.data) setCategories(catsRes.data as KitchenCategory[]);
 
-      const shelvesRes = await supabase.from('kitchen_shelves').select('*').order('name');
-      if (shelvesRes.data) setShelves(shelvesRes.data);
+
 
       const profilesRes = await supabase.from('profiles').select('id, full_name, role');
       if (profilesRes.data) setProfiles(profilesRes.data as Profile[]);
@@ -322,15 +311,7 @@ export const Settings: React.FC<SettingsProps> = ({
     return true;
   };
 
-  const canManageShelf = (shelf?: any) => {
-    if (isSuperAdmin) return true;
-    if (isBhakto) return false;
 
-    // Admins and Sevaks can create, but only update/delete if associated with their department
-    if (!shelf) return true; // Can create
-    const shelfDept = getDeptIdFromText(shelf.notes);
-    return shelfDept === userDeptId;
-  };
 
   const canManageEvent = (_event?: Event) => {
     return isSuperAdmin;
@@ -363,7 +344,7 @@ export const Settings: React.FC<SettingsProps> = ({
         if (!catName.trim()) throw new Error('Category name is required');
         const payload = {
           name: catName.trim(),
-          description: catDesc.trim() || null,
+          description: attachDeptIdTag(catDesc, catDeptId) || null,
           icon: catIcon.trim() || '📦',
           color: catColor
         };
@@ -378,33 +359,6 @@ export const Settings: React.FC<SettingsProps> = ({
           showToast(`Category "${payload.name}" created!`, 'success');
         }
         if (onRefreshCategories) onRefreshCategories();
-      } else if (activeTab === 'shelves') {
-        if (!shelfName.trim()) throw new Error('Shelf name is required');
-        if (!shelfNum.trim()) throw new Error('Shelf number is required');
-
-        const deptId = isSuperAdmin ? shelfDeptId : userDeptId;
-        const finalNotes = attachDeptIdTag(shelfNotes, deptId);
-
-        const payload = {
-          name: shelfName.trim(),
-          shelf_number: shelfNum.trim(),
-          type: shelfType,
-          doors_count: Number(shelfDoorsCount) || 0,
-          has_doors: shelfHasDoors,
-          temperature_zone: shelfTempZone,
-          notes: finalNotes
-        };
-
-        if (editingItem) {
-          const { error } = await supabase.from('kitchen_shelves').update(payload).eq('id', editingItem.id);
-          if (error) throw error;
-          showToast(`Shelf "${payload.name}" updated!`, 'success');
-        } else {
-          const { error } = await supabase.from('kitchen_shelves').insert([payload]);
-          if (error) throw error;
-          showToast(`Shelf "${payload.name}" created!`, 'success');
-        }
-        if (onRefreshShelves) onRefreshShelves();
       } else if (activeTab === 'events') {
         if (!eventTitle.trim()) throw new Error('Event title is required');
         if (!eventStartDate) throw new Error('Start date is required');
@@ -418,6 +372,9 @@ export const Settings: React.FC<SettingsProps> = ({
         }
       }
 
+      if (activeTab === 'categories') {
+        setActiveTab('departments');
+      }
       setIsAddModalOpen(false);
       setEditingItem(null);
       fetchListData();
@@ -440,10 +397,6 @@ export const Settings: React.FC<SettingsProps> = ({
         const { error } = await supabase.from('kitchen_categories').delete().eq('id', id);
         if (error) throw error;
         if (onRefreshCategories) onRefreshCategories();
-      } else if (activeTab === 'shelves') {
-        const { error } = await supabase.from('kitchen_shelves').delete().eq('id', id);
-        if (error) throw error;
-        if (onRefreshShelves) onRefreshShelves();
       } else if (activeTab === 'events') {
         await dbService.deleteEvent(id);
       }
@@ -467,15 +420,6 @@ export const Settings: React.FC<SettingsProps> = ({
       setCatIcon('📦');
       setCatColor('#f59e0b');
       setCatDeptId(userDeptId);
-    } else if (activeTab === 'shelves') {
-      setShelfName('');
-      setShelfNum('');
-      setShelfType('shelf');
-      setShelfDoorsCount(0);
-      setShelfHasDoors(true);
-      setShelfTempZone('ambient');
-      setShelfNotes('');
-      setShelfDeptId(userDeptId);
     } else if (activeTab === 'events') {
       setEventTitle('');
       setEventStartDate('');
@@ -499,15 +443,6 @@ export const Settings: React.FC<SettingsProps> = ({
       setCatIcon(item.icon || '📦');
       setCatColor(item.color || '#f59e0b');
       setCatDeptId(getDeptIdFromText(item.description) || userDeptId);
-    } else if (activeTab === 'shelves') {
-      setShelfName(item.name || '');
-      setShelfNum(item.shelf_number || '');
-      setShelfType(item.type || 'shelf');
-      setShelfDoorsCount(item.doors_count || 0);
-      setShelfHasDoors(item.has_doors !== false);
-      setShelfTempZone(item.temperature_zone || 'ambient');
-      setShelfNotes(getCleanText(item.notes));
-      setShelfDeptId(getDeptIdFromText(item.notes) || userDeptId);
     } else if (activeTab === 'events') {
       setEventTitle(item.title || '');
       setEventStartDate(item.start_date?.slice(0, 10) || '');
@@ -719,17 +654,6 @@ export const Settings: React.FC<SettingsProps> = ({
       (d.description && d.description.toLowerCase().includes(searchQuery.toLowerCase()))
     );
 
-    const filteredCats = categories.filter(c =>
-      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (c.description && getCleanText(c.description).toLowerCase().includes(searchQuery.toLowerCase()))
-    );
-
-    const filteredShelves = shelves.filter(s =>
-      s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.shelf_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (s.notes && getCleanText(s.notes).toLowerCase().includes(searchQuery.toLowerCase()))
-    );
-
     const getLeaderName = (dept: Department) => {
       if (dept.leader_id) {
         const directLeader = profiles.find(p => p.id === dept.leader_id);
@@ -746,16 +670,12 @@ export const Settings: React.FC<SettingsProps> = ({
       return 'No leader';
     };
 
-    const getDeptName = (deptId: string | null) => {
-      if (!deptId) return 'Global (None)';
-      return departments.find(d => d.id === deptId)?.name || 'Unknown Dept';
-    };
+
 
     const canAddCurrentTab = () => {
       if (activeTab === 'departments') return canManageDept();
-      if (activeTab === 'categories') return canManageCategory();
       if (activeTab === 'events') return canManageEvent();
-      return canManageShelf();
+      return false;
     };
 
     return (
@@ -782,7 +702,7 @@ export const Settings: React.FC<SettingsProps> = ({
           background: 'var(--glass-bg)', padding: '4px', borderRadius: '14px',
           border: '1px solid var(--glass-border)', marginBottom: '16px'
         }}>
-          {(['departments', 'categories', 'shelves', ...(isSuperAdmin ? ['events'] : [])] as const).map((tab) => (
+          {(['departments', ...(isSuperAdmin ? ['events'] : [])] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => { setActiveTab(tab as any); setSearchQuery(''); }}
@@ -842,166 +762,191 @@ export const Settings: React.FC<SettingsProps> = ({
               ) : (
                 filteredDepts.map(d => {
                   const allowed = canManageDept(d);
-                  return (
-                    <div className="glass-panel" key={d.id} style={{ padding: '16px', borderRadius: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ flex: 1, marginRight: '10px' }}>
-                        <h4 style={{ fontSize: '15px', fontWeight: 700 }}>{d.name}</h4>
-                        {d.description && <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>{d.description}</p>}
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px', fontWeight: 600 }}>
-                          👑 Leader: {getLeaderName(d)}
-                        </div>
-                      </div>
-                      {!isBhakto && allowed && (
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button
-                            onClick={() => openEditModal(d)}
-                            style={{
-                              width: '32px', height: '32px', borderRadius: '50%',
-                              background: 'var(--input-bg)', border: 'none',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              color: 'var(--text-secondary)', cursor: 'pointer'
-                            }}
-                          >
-                            <Edit size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteItem(d.id, d.name)}
-                            style={{
-                              width: '32px', height: '32px', borderRadius: '50%',
-                              background: 'var(--status-danger-bg)', border: 'none',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              color: 'var(--status-danger)', cursor: 'pointer'
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )
-            )}
+                  const isExpanded = expandedDeptId === d.id;
+                  
+                  // Filter categories belonging to this department, filtered by search query too
+                  const deptCats = categories.filter(c => {
+                    const belongs = getDeptIdFromText(c.description) === d.id;
+                    const q = searchQuery.toLowerCase();
+                    const matchSearch = !q || c.name.toLowerCase().includes(q) || 
+                      (c.description && getCleanText(c.description).toLowerCase().includes(q));
+                    return belongs && matchSearch;
+                  });
 
-            {activeTab === 'categories' && (
-              filteredCats.length === 0 ? (
-                <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }}>No categories found</div>
-              ) : (
-                filteredCats.map(c => {
-                  const allowed = canManageCategory(c);
-                  const cleanDesc = getCleanText(c.description);
-                  const taggedDeptId = getDeptIdFromText(c.description);
                   return (
-                    <div className="glass-panel" key={c.id} style={{ padding: '16px', borderRadius: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, marginRight: '10px' }}>
-                        <div style={{
-                          width: '42px', height: '42px', borderRadius: '12px',
-                          background: c.color ? `${c.color}22` : 'var(--input-bg)',
-                          border: `1px solid ${c.color || 'var(--glass-border)'}`,
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontSize: '20px', color: c.color || 'inherit'
-                        }}>
-                          {renderCategoryIcon(c.icon, c.color)}
+                    <div 
+                      className="glass-panel" 
+                      key={d.id} 
+                      style={{ 
+                        padding: '16px', 
+                        borderRadius: '20px', 
+                        display: 'flex', 
+                        flexDirection: 'column', 
+                        gap: '12px' 
+                      }}
+                    >
+                      <div 
+                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+                        onClick={() => setExpandedDeptId(isExpanded ? null : d.id)}
+                      >
+                        <div style={{ flex: 1, marginRight: '10px' }}>
+                          <h4 style={{ fontSize: '15px', fontWeight: 700 }}>{d.name}</h4>
+                          {d.description && <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>{d.description}</p>}
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginTop: '6px' }}>
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                              👑 Leader: {getLeaderName(d)}
+                            </div>
+                            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>•</span>
+                            <div style={{ fontSize: '11px', color: 'var(--primary-accent)', fontWeight: 600 }}>
+                              📦 {deptCats.length} {deptCats.length === 1 ? 'Category' : 'Categories'}
+                            </div>
+                          </div>
                         </div>
-                        <div>
-                          <h4 style={{ fontSize: '15px', fontWeight: 700 }}>{c.name}</h4>
-                          {cleanDesc && <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>{cleanDesc}</p>}
-                          {taggedDeptId && (
-                            <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
-                              📍 Dept: {getDeptName(taggedDeptId)}
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          {!isBhakto && allowed && (
+                            <div style={{ display: 'flex', gap: '8px' }} onClick={e => e.stopPropagation()}>
+                              <button
+                                onClick={() => openEditModal(d)}
+                                style={{
+                                  width: '32px', height: '32px', borderRadius: '50%',
+                                  background: 'var(--input-bg)', border: 'none',
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                  color: 'var(--text-secondary)', cursor: 'pointer'
+                                }}
+                              >
+                                <Edit size={14} />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteItem(d.id, d.name)}
+                                style={{
+                                  width: '32px', height: '32px', borderRadius: '50%',
+                                  background: 'var(--status-danger-bg)', border: 'none',
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                  color: 'var(--status-danger)', cursor: 'pointer'
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
                             </div>
                           )}
-                        </div>
-                      </div>
-                      {!isBhakto && allowed && (
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button
-                            onClick={() => openEditModal(c)}
-                            style={{
-                              width: '32px', height: '32px', borderRadius: '50%',
-                              background: 'var(--input-bg)', border: 'none',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              color: 'var(--text-secondary)', cursor: 'pointer'
-                            }}
-                          >
-                            <Edit size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteItem(c.id, c.name)}
-                            style={{
-                              width: '32px', height: '32px', borderRadius: '50%',
-                              background: 'var(--status-danger-bg)', border: 'none',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              color: 'var(--status-danger)', cursor: 'pointer'
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )
-            )}
-
-            {activeTab === 'shelves' && (
-              filteredShelves.length === 0 ? (
-                <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }}>No shelves found</div>
-              ) : (
-                filteredShelves.map(s => {
-                  const allowed = canManageShelf(s);
-                  const cleanNotes = getCleanText(s.notes);
-                  const taggedDeptId = getDeptIdFromText(s.notes);
-                  return (
-                    <div className="glass-panel" key={s.id} style={{ padding: '16px', borderRadius: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ flex: 1, marginRight: '10px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <h4 style={{ fontSize: '15px', fontWeight: 700 }}>{s.name}</h4>
-                          <span style={{
-                            fontSize: '10px', padding: '2px 6px', borderRadius: '6px',
-                            background: 'var(--input-bg)', border: '1px solid var(--glass-border)',
-                            color: 'var(--text-secondary)', fontWeight: 700
+                          <div style={{
+                            color: 'var(--text-secondary)',
+                            transform: isExpanded ? 'rotate(180deg)' : 'none',
+                            transition: 'transform 0.2s',
+                            display: 'flex', alignItems: 'center'
                           }}>
-                            # {s.shelf_number}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
-                          <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Type: <strong>{s.type || 'shelf'}</strong></span>
-                          <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Zone: <strong>{s.temperature_zone || 'ambient'}</strong></span>
-                          {s.has_doors && <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Doors: <strong>{s.doors_count}</strong></span>}
-                        </div>
-                        {cleanNotes && <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{cleanNotes}</p>}
-                        {taggedDeptId && (
-                          <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
-                            📍 Dept: {getDeptName(taggedDeptId)}
+                            <ChevronDown size={18} />
                           </div>
-                        )}
+                        </div>
                       </div>
-                      {!isBhakto && allowed && (
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button
-                            onClick={() => openEditModal(s)}
-                            style={{
-                              width: '32px', height: '32px', borderRadius: '50%',
-                              background: 'var(--input-bg)', border: 'none',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              color: 'var(--text-secondary)', cursor: 'pointer'
-                            }}
-                          >
-                            <Edit size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteItem(s.id, s.name)}
-                            style={{
-                              width: '32px', height: '32px', borderRadius: '50%',
-                              background: 'var(--status-danger-bg)', border: 'none',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              color: 'var(--status-danger)', cursor: 'pointer'
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
+
+                      {isExpanded && (
+                        <div style={{ 
+                          marginTop: '8px', 
+                          paddingTop: '12px', 
+                          borderTop: '1px solid var(--glass-border)',
+                          display: 'flex', flexDirection: 'column', gap: '10px'
+                        }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>Categories</span>
+                            {!isBhakto && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveTab('categories');
+                                  setTimeout(() => {
+                                    setCatName('');
+                                    setCatDesc('');
+                                    setCatIcon('📦');
+                                    setCatColor('#f59e0b');
+                                    setCatDeptId(d.id);
+                                    setIsAddModalOpen(true);
+                                  }, 0);
+                                }}
+                                style={{
+                                  padding: '4px 10px', borderRadius: '8px',
+                                  background: 'var(--primary-gradient)', color: 'var(--accent-text)',
+                                  border: 'none', fontSize: '11px', fontWeight: 700,
+                                  cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px'
+                                }}
+                              >
+                                <Plus size={12} /> Add Category
+                              </button>
+                            )}
+                          </div>
+
+                          {deptCats.length === 0 ? (
+                            <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '10px' }}>
+                              No categories in this department
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              {deptCats.map(c => {
+                                const canManageCat = canManageCategory(c);
+                                return (
+                                  <div key={c.id} style={{ 
+                                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                                    background: 'var(--input-bg)', padding: '10px 12px', borderRadius: '12px',
+                                    border: '1px solid var(--glass-border)'
+                                  }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                      <div style={{
+                                        width: '32px', height: '32px', borderRadius: '8px',
+                                        background: c.color ? `${c.color}22` : 'var(--glass-bg)',
+                                        border: `1px solid ${c.color || 'var(--glass-border)'}`,
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center'
+                                      }}>
+                                        {renderCategoryIcon(c.icon, c.color)}
+                                      </div>
+                                      <div>
+                                        <h5 style={{ fontSize: '13px', fontWeight: 600, margin: 0 }}>{c.name}</h5>
+                                        {c.description && (
+                                          <p style={{ fontSize: '11px', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
+                                            {getCleanText(c.description)}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+                                    {!isBhakto && canManageCat && (
+                                      <div style={{ display: 'flex', gap: '6px' }}>
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setActiveTab('categories');
+                                            setTimeout(() => {
+                                              openEditModal(c);
+                                            }, 0);
+                                          }}
+                                          style={{
+                                            width: '26px', height: '26px', borderRadius: '50%',
+                                            background: 'var(--glass-bg)', border: 'none',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            color: 'var(--text-secondary)', cursor: 'pointer'
+                                          }}
+                                        >
+                                          <Edit size={12} />
+                                        </button>
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleDeleteItem(c.id, c.name);
+                                          }}
+                                          style={{
+                                            width: '26px', height: '26px', borderRadius: '50%',
+                                            background: 'var(--status-danger-bg)', border: 'none',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            color: 'var(--status-danger)', cursor: 'pointer'
+                                          }}
+                                        >
+                                          <Trash2 size={12} />
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1227,121 +1172,7 @@ export const Settings: React.FC<SettingsProps> = ({
               </>
             )}
 
-            {/* Shelf Fields */}
-            {activeTab === 'shelves' && (
-              <>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px' }}>
-                  <div className="glass-input-group">
-                    <label className="glass-input-label">Shelf Name *</label>
-                    <input
-                      type="text"
-                      className="glass-input"
-                      value={shelfName}
-                      onChange={(e) => setShelfName(e.target.value)}
-                      placeholder="e.g. Rack A"
-                      required
-                      disabled={savingItem}
-                    />
-                  </div>
-                  <div className="glass-input-group">
-                    <label className="glass-input-label">Number *</label>
-                    <input
-                      type="text"
-                      className="glass-input"
-                      value={shelfNum}
-                      onChange={(e) => setShelfNum(e.target.value)}
-                      placeholder="e.g. 1"
-                      required
-                      disabled={savingItem}
-                    />
-                  </div>
-                </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                  <div className="glass-input-group">
-                    <label className="glass-input-label">Type</label>
-                    <CustomDropdown
-                      options={[
-                        { value: 'shelf', label: 'Shelf' },
-                        { value: 'fridge', label: 'Fridge' },
-                        { value: 'freezer', label: 'Freezer' },
-                        { value: 'pantry', label: 'Pantry' },
-                        { value: 'cabinet', label: 'Cabinet' }
-                      ]}
-                      value={shelfType}
-                      onChange={(val) => setShelfType(val)}
-                      disabled={savingItem}
-                    />
-                  </div>
-                  <div className="glass-input-group">
-                    <label className="glass-input-label">Temp Zone</label>
-                    <CustomDropdown
-                      options={[
-                        { value: 'ambient', label: 'Ambient' },
-                        { value: 'chilled', label: 'Chilled' },
-                        { value: 'frozen', label: 'Frozen' }
-                      ]}
-                      value={shelfTempZone}
-                      onChange={(val) => setShelfTempZone(val)}
-                      disabled={savingItem}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '20px', padding: '4px 0' }}>
-                  <label className="glass-input-label" style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: 0 }}>
-                    <input
-                      type="checkbox"
-                      checked={shelfHasDoors}
-                      onChange={(e) => setShelfHasDoors(e.target.checked)}
-                      disabled={savingItem}
-                      style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-                    />
-                    Has Doors
-                  </label>
-
-                  {shelfHasDoors && (
-                    <div className="glass-input-group" style={{ flex: 1, marginBottom: 0 }}>
-                      <input
-                        type="number"
-                        className="glass-input"
-                        style={{ padding: '8px 12px', minHeight: 'auto' }}
-                        value={shelfDoorsCount}
-                        onChange={(e) => setShelfDoorsCount(Number(e.target.value))}
-                        placeholder="Doors count"
-                        disabled={savingItem}
-                        min="0"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div className="glass-input-group">
-                  <label className="glass-input-label">Notes</label>
-                  <textarea
-                    className="glass-input"
-                    style={{ minHeight: '80px', resize: 'vertical' }}
-                    value={shelfNotes}
-                    onChange={(e) => setShelfNotes(e.target.value)}
-                    placeholder="Enter notes"
-                    disabled={savingItem}
-                  />
-                </div>
-
-                {isSuperAdmin && (
-                  <div className="glass-input-group">
-                    <label className="glass-input-label">Department Assignment</label>
-                    <CustomDropdown
-                      options={departmentOptions}
-                      value={shelfDeptId || ''}
-                      onChange={(val) => setShelfDeptId(val || null)}
-                      placeholder="Select Department"
-                      disabled={savingItem}
-                    />
-                  </div>
-                )}
-              </>
-            )}
 
             {/* Event Fields */}
             {activeTab === 'events' && (

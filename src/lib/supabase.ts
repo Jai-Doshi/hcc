@@ -37,18 +37,11 @@ export interface KitchenCategory {
   color: string | null;
 }
 
-export interface KitchenShelf {
-  id: string;
-  name: string;
-  created_at: string;
-}
-
 export interface KitchenInventoryItem {
   id: string;
   name: string;
   unit: string;
   quantity: number;
-  price: number;
   image_url: string | null;
   status: 'In Stock' | 'Low Stock' | 'Out of Stock';
   description: string | null;
@@ -56,7 +49,8 @@ export interface KitchenInventoryItem {
   updated_at: string;
   created_by: string | null;
   category_id: string | null;
-  shelf_id: string | null;
+  shelf_location: string | null;
+  pack_distribution: { count: number; size: number; unit: string }[] | null;
 }
 
 export interface KitchenInventoryLog {
